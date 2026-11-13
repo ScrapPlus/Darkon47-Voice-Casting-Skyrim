@@ -1,0 +1,17 @@
+name: "vcspike_hear_fmt"
+description: "Voice Casting spike: hands the compact-formatted event to Papyrus"
+
+eventCriteria:
+  eventType: "dialogue_player_stt"
+
+response:
+  type: "persistent_generic"
+  content: '{{ vcspike_hear_fmt(format_event(event_json, "compact")) }}'
+
+audience: "player"
+
+enabled: true
+interrupt: false
+probability: 1
+cooldownSeconds: 0
+priority: 1

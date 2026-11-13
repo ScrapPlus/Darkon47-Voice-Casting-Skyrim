@@ -1,0 +1,16 @@
+{
+    "$schema": "https://raw.githubusercontent.com/Exit-9B/MCM-Helper/main/docs/keybinds.schema.json",
+    "modName": "VoiceCasting",
+    "keybinds": [
+        {
+            "id": "toggleCastMode",
+            "desc": "Toggle cast mode",
+            "action": {
+                "type": "CallFunction",
+                "form": "VoiceCasting.esp|810",
+                "scriptName": "VC_MCM",
+                "function": "KeyToggleCastMode"
+            }
+        }
+    ]
+}

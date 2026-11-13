@@ -1,0 +1,17 @@
+name: "vcspike_ping"
+description: "Voice Casting spike: checks a trigger template can call a Papyrus decorator"
+
+eventCriteria:
+  eventType: "dialogue_player_stt"
+
+response:
+  type: "persistent_generic"
+  content: "{{ vcspike_ping(player.UUID) }}"
+
+audience: "player"
+
+enabled: true
+interrupt: false
+probability: 1
+cooldownSeconds: 0
+priority: 1

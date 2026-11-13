@@ -1,0 +1,26 @@
+{
+  "SpriggitSource": {
+    "PackageName": "Spriggit.Json.Skyrim",
+    "Version": "0.36.14"
+  },
+  "ModKey": "VoiceCasting.esp",
+  "GameRelease": "SkyrimSE",
+  "ModHeader": {
+    "Flags": [
+      "Small"
+    ],
+    "Stats": {
+      "Version": 1.7,
+      "NextFormID": 2073
+    },
+    "Author": "Darkon47",
+    "Description": "Cast the spells you know by speaking them through SkyrimNet: spell names, generated incantations, or your own bound phrases.",
+    "MasterReferences": [
+      {
+        "Master": "Skyrim.esm",
+        "FileSize": 0
+      }
+    ],
+    "INTV": 1
+  }
+}

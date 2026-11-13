@@ -1,0 +1,299 @@
+{
+    "$schema": "https://raw.githubusercontent.com/Exit-9B/MCM-Helper/main/docs/config.schema.json",
+    "modName": "VoiceCasting",
+    "displayName": "Voice Casting",
+    "minMcmVersion": 13,
+    "pluginRequirements": ["VoiceCasting.esp"],
+    "cursorFillMode": "topToBottom",
+    "content": [
+        { "position": 0, "text": "Voice Casting", "type": "header" },
+        { "position": 2, "text": "Speak your spells to cast them.", "type": "text" },
+        { "position": 4, "text": "Cast mode: the power or your hotkey.", "type": "text" },
+        { "position": 6, "text": "Then say a spell's name", "type": "text" },
+        { "position": 8, "text": "or its incantation.", "type": "text" }
+    ],
+    "pages": [
+        {
+            "pageDisplayName": "General",
+            "content": [
+                { "position": 0, "text": "Cast mode", "type": "header" },
+                {
+                    "position": 2,
+                    "text": "Always in cast mode",
+                    "type": "toggle",
+                    "help": "Cast mode is on from every load, with no timeout: say an incantation any time and it casts. The power and hotkey still pause it until you use them again or load. Off: cast mode only while you turn it on.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|814" }
+                },
+                {
+                    "position": 4,
+                    "id": "toggleCastMode",
+                    "text": "Cast mode hotkey",
+                    "type": "keymap",
+                    "help": "Turns cast mode on and off, like the Voice of the Arcane power. While cast mode is on, what you say casts your spells.",
+                    "ignoreConflicts": false
+                },
+                {
+                    "position": 6,
+                    "text": "Idle timeout",
+                    "type": "slider",
+                    "help": "Seconds of silence before cast mode ends on its own. Each successful cast restarts it. 0 keeps cast mode on until you turn it off. Not used while Always in cast mode is on.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|804", "min": 0, "max": 300, "step": 5, "formatString": "{0} s" }
+                },
+                {
+                    "position": 8,
+                    "text": "End after one cast",
+                    "type": "toggle",
+                    "help": "Cast mode ends as soon as a spell is cast.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|805" }
+                },
+                { "position": 12, "text": "Feedback", "type": "header" },
+                {
+                    "position": 14,
+                    "text": "Show messages",
+                    "type": "toggle",
+                    "help": "On-screen messages for casts, misheard words and cast mode changes. Misheard words show what speech-to-text heard and the closest spell, which is how you learn how your incantations get transcribed.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|80D" }
+                },
+                {
+                    "position": 16,
+                    "text": "Tell NPCs about casts",
+                    "type": "toggle",
+                    "help": "NPCs already hear the words as your dialogue. This also tells SkyrimNet that you cast the spell, so they react to the magic.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|80F" }
+                },
+                {
+                    "position": 18,
+                    "text": "Dry run",
+                    "type": "toggle",
+                    "help": "Match what you say and report the spell, but never cast. For testing which phrases get confused.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|80E" }
+                },
+                { "position": 1, "text": "Speech input", "type": "header" },
+                {
+                    "position": 3,
+                    "text": "Listen with",
+                    "type": "enum",
+                    "help": "Built-in: Windows speech recognition inside VoiceCasting.dll listens for incantations and your spells' names only, so it answers in well under a second and never turns an incantation into English. The microphone is open only while cast mode is on. SkyrimNet: its whisper speech-to-text, slower and better at loose phrasing. Both: either one casts (the built-in one wins when both hear the same words).",
+                    "valueOptions": { "options": ["SkyrimNet", "Built-in", "Both"], "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|812" }
+                },
+                { "position": 7, "text": "Built-in recogniser", "type": "header" },
+                {
+                    "position": 9,
+                    "text": "Cast when",
+                    "type": "enum",
+                    "help": "Whole phrase heard (default): casts the moment the last syllable is recognised, before the pause after it. Fewest syllables: casts as soon as what you have said so far fits only one known spell, often before you finish, fastest but the most likely to pick wrong. Phrase finished: waits for a short silence, slowest and surest.",
+                    "valueOptions": { "options": ["Phrase finished", "Whole phrase heard", "Fewest syllables"], "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|815" }
+                },
+                {
+                    "position": 11,
+                    "text": "Certainty needed",
+                    "type": "slider",
+                    "help": "Only used when it casts once the phrase is finished. How sure the built-in recogniser must be before a spell casts. Raise it if it casts when you did not mean it; lower it if it keeps saying it is unsure. Ordinary talk is filtered out separately and never casts.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|813", "min": 0.3, "max": 0.95, "step": 0.05, "formatString": "{2}" }
+                },
+                {
+                    "position": 13,
+                    "text": "Listen for",
+                    "type": "enum",
+                    "help": "The whole system (default): the recogniser listens for any incantation, a school root like ka then 2 to 6 more syllables, not a list of your spells. What it hears goes to your nearest known incantation when that is clearly nearest (a slipped vowel or consonant), else is looked up in the whole incantation table, and casts if it is a spell you know and can afford. Only my spells: it listens only for the incantations and names of the spells you know and haven't taken out of voice casting, read fresh each time cast mode turns on. Stricter, and nothing outside your list can be heard as a spell.",
+                    "valueOptions": { "options": ["Only my spells", "The whole system"], "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|818" }
+                },
+                {
+                    "position": 15,
+                    "text": "Show what it heard",
+                    "type": "toggle",
+                    "help": "Shows each phrase the built-in recogniser settles on, the spell it maps to and how sure it was, e.g. Heard \"ka me ro\" -> Sparks (91%). Ordinary talk shows as \"no spell\". Useful for checking your pronunciation; turn off once it casts reliably.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|816" }
+                },
+                {
+                    "position": 17,
+                    "id": "fTolerance:Recognizer",
+                    "text": "Match tolerance",
+                    "type": "slider",
+                    "help": "How far what the recogniser heard may be from your nearest incantation and still cast it. 1 (default): up to 2 slip points for a three-syllable incantation, 2.5 for four, where a slipped vowel costs 0.5 and a slipped consonant 0.75 to 1. 0: only an exact match casts. 2: twice the slips, catching more mumbled casts but more likely to pick the wrong spell. It still never casts when two spells are about equally near. Applies when the menu closes. Type an exact value in the box below.",
+                    "valueOptions": { "sourceType": "ModSettingFloat", "min": 0, "max": 2, "step": 0.05, "formatString": "{2}x" },
+                    "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "ToleranceSlid", "params": ["{value}"] }
+                },
+                {
+                    "position": 19,
+                    "id": "sTolerance:Recognizer",
+                    "text": "Match tolerance (typed)",
+                    "type": "input",
+                    "help": "Type the match tolerance exactly, from 0 to 2 (e.g. 1.35). The slider above moves to match.",
+                    "valueOptions": { "sourceType": "ModSettingString" },
+                    "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "ToleranceTyped", "params": ["{value}"] }
+                },
+                {
+                    "position": 21,
+                    "id": "fCommandCertainty:Recognizer",
+                    "text": "Command certainty",
+                    "type": "slider",
+                    "help": "Add-on mods can listen for command phrases of their own (a word that resumes a recitation, say). This is how sure the recogniser must be that it heard one. Commands are ordinary words, which everyday talk can sound like: raise it if commands fire when you didn't say them, lower it if yours are ignored (VoiceCasting.log shows each one's score). Default 0.80. Does nothing without such a mod.",
+                    "valueOptions": { "sourceType": "ModSettingFloat", "min": 0.3, "max": 0.98, "step": 0.01, "formatString": "{2}" },
+                    "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "CommandCertaintyChanged", "params": ["{value}"] }
+                }
+            ]
+        },
+        {
+            "pageDisplayName": "Spells",
+            "content": [
+                { "position": 0, "text": "What the voice answers to", "type": "header" },
+                {
+                    "position": 2,
+                    "text": "Spell names",
+                    "type": "toggle",
+                    "help": "Saying a spell's name casts it (\"Firebolt\", \"I cast fire bolt\"). Small mistranscriptions are forgiven.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|80A" }
+                },
+                {
+                    "position": 4,
+                    "text": "Incantations",
+                    "type": "toggle",
+                    "help": "Saying a spell's generated incantation casts it. See the Grimoire page for yours.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|80B" }
+                },
+                {
+                    "position": 6,
+                    "text": "Update my spells",
+                    "type": "text",
+                    "help": "Rereads your spells now. Spells you learn (tomes, trainers, quests that say \"spell learned\") are picked up by themselves; use this when a mod added one silently. Such a spell already casts by its incantation meanwhile.",
+                    "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "UpdateSpells" }
+                },
+                { "position": 10, "text": "Concentration spells", "type": "header" },
+                {
+                    "position": 12,
+                    "text": "Cast by voice",
+                    "type": "enum",
+                    "help": "Burst: Sparks, Flames, Healing and the like run for the Burst length set just under this, paying their per-second magicka cost at the start of each second; running out ends the burst. Say \"stop\" to cut it short. Off: concentration spells don't answer the voice at all (cast them by hand). Needs VoiceCasting.dll; without it they are always off.",
+                    "valueOptions": { "options": ["Off", "Burst"], "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|817" }
+                },
+                {
+                    "position": 14,
+                    "text": "Burst length",
+                    "type": "slider",
+                    "help": "How long a voice-cast concentration spell runs, counted from the moment it is cast; paused game time doesn't count.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|809", "min": 0.5, "max": 30, "step": 0.5, "formatString": "{1} s" }
+                },
+                { "position": 1, "text": "Cost and reward", "type": "header" },
+                {
+                    "position": 3,
+                    "text": "Magicka cost",
+                    "type": "slider",
+                    "help": "Multiplier on the spell's normal magicka cost (after your perks and gear).",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|806", "min": 0, "max": 3, "step": 0.05, "formatString": "{2}x" }
+                },
+                {
+                    "position": 5,
+                    "text": "Skill experience",
+                    "type": "slider",
+                    "help": "Multiplier on the skill experience a voice cast gives, relative to casting normally. Learning bonuses (standing stones, gear) apply on top, as for a hand cast.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|807", "min": 0, "max": 5, "step": 0.05, "formatString": "{2}x" }
+                }
+            ]
+        },
+        {
+            "pageDisplayName": "Incantations",
+            "content": [
+                { "position": 0, "text": "Shape", "type": "header" },
+                {
+                    "position": 2,
+                    "text": "Length",
+                    "type": "enum",
+                    "help": "By cast time: quick spells (up to 0.5 s) get 3 syllables, slower ones 4 to 6 and carry their element and technique. The fixed choices give every spell the same length: no tags, an element tag, or element and technique tags. Each choice keeps its own incantations, so switching back restores the old ones; a new choice builds in the background.",
+                    "valueOptions": { "options": ["Fixed", "Fixed + element", "Fixed + both tags", "By cast time"], "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|80C" },
+                    "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "TagSlotsChanged", "params": ["{value}"] }
+                },
+                {
+                    "position": 4,
+                    "id": "iSpelling:Incantations",
+                    "text": "Spelling",
+                    "type": "enum",
+                    "help": "How incantations are written on spell cards and in the Grimoire. Plain: Ka Dibi. IPA: a broad International Phonetic Alphabet transcription, /ka di.bi/: slashes around it, a dot between syllables, and each letter standing for exactly one sound, listed under Pronunciation beside this. You say them the same either way.",
+                    "valueOptions": { "options": ["Plain", "IPA"], "sourceType": "ModSettingInt" },
+                    "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "SpellingChanged", "params": ["{value}"] }
+                },
+                {
+                    "position": 6,
+                    "text": "Show on spell cards",
+                    "type": "toggle",
+                    "help": "Adds \"Incantation: Ka Dibi\" under each spell's description in the magic menu. Needs VoiceCasting.dll (included). Works alongside Spell Leveling's line.",
+                    "valueOptions": { "sourceType": "GlobalValue", "sourceForm": "VoiceCasting.esp|811" },
+                    "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "DescriptionChanged", "params": ["{value}"] }
+                },
+                { "position": 10, "text": "Table", "type": "header" },
+                {
+                    "position": 12,
+                    "text": "Show table status",
+                    "type": "text",
+                    "help": "How many incantations exist, their length, and whether Heart of Magic's tags were used.",
+                    "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "ShowTableStatus" }
+                },
+                {
+                    "position": 14,
+                    "text": "Rebuild incantations",
+                    "type": "text",
+                    "help": "Regenerates every incantation for the current length setting. Phrases you have learned may change. Only needed after big load order changes.",
+                    "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "RebuildTable" }
+                },
+                {
+                    "position": 16,
+                    "text": "Export for DSN",
+                    "type": "text",
+                    "help": "Optional. Writes your known spells' incantations as Dragonborn Speaks Naturally voice commands, spelled for Windows speech recognition (\"kah doh bee\"). Paste them under [ConsoleCommands] in DragonbornSpeaksNaturally.ini and restart DSN. DSN is not required; export again after learning new spells.",
+                    "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "ExportDSN" }
+                },
+                { "position": 1, "text": "Pronunciation", "type": "header" },
+                {
+                    "position": 3,
+                    "text": "a  /a/",
+                    "type": "text",
+                    "help": "An open vowel, mouth wide, tongue low and back: father, spa. Not the a of cat or of cake.",
+                    "valueOptions": { "value": "as in father" }
+                },
+                {
+                    "position": 5,
+                    "text": "i  /i/",
+                    "type": "text",
+                    "help": "A close front vowel, lips spread, tongue high and forward: machine, ski. Not the i of sit or of bite.",
+                    "valueOptions": { "value": "as in machine" }
+                },
+                {
+                    "position": 7,
+                    "text": "u  /u/",
+                    "type": "text",
+                    "help": "A close back vowel, lips rounded, tongue high and back: rule, moon. Not the u of cup or of cute.",
+                    "valueOptions": { "value": "as in rule" }
+                },
+                {
+                    "position": 9,
+                    "text": "r  /r/",
+                    "type": "text",
+                    "help": "The English r of red, as English dictionaries write /r/. Not rolled or trilled: the recogniser listens with an English voice model.",
+                    "valueOptions": { "value": "as in red" }
+                },
+                {
+                    "position": 11,
+                    "text": "z  /z/",
+                    "type": "text",
+                    "help": "Voiced, as in zoo. The recogniser forgives z heard as s.",
+                    "valueOptions": { "value": "as in zoo" }
+                },
+                {
+                    "position": 13,
+                    "text": "b d f k l s",
+                    "type": "text",
+                    "help": "As in English: b of bee, d of day, f of far, k of key (always hard), l of lee, s of see (never z).",
+                    "valueOptions": { "value": "as in English" }
+                }
+            ]
+        },
+        {
+            "pageDisplayName": "Grimoire",
+            "content": []
+        },
+        {
+            "pageDisplayName": "Add-ons",
+            "content": []
+        }
+    ]
+}

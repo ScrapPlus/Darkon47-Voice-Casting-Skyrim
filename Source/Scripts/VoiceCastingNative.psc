@@ -1,0 +1,90 @@
+Scriptname VoiceCastingNative Hidden
+{Functions VoiceCasting.dll gives to scripts. Check SKSE.GetPluginVersion("VoiceCasting") > 0 before
+calling any of them: without the DLL they are unbound.}
+
+; the DLL's version, e.g. "0.4.0.0"
+String Function GetVersion() Global Native
+
+; (re)reads the incantation table the description line shows; the path is relative to the game
+; folder, e.g. "Data/SKSE/Plugins/StorageUtilData/VoiceCasting/incantations_v3_t3.json"
+Bool Function LoadTable(String asPath) Global Native
+
+; incantations the DLL currently holds
+Int Function TableSize() Global Native
+
+; "Incantation: Ka Dibi" under each spell's description in the magic menu
+Function SetDescriptionLine(Bool abEnabled) Global Native
+Bool Function IsDescriptionHooked() Global Native
+
+; The built-in recogniser (Windows speech recognition): the phrases it listens for, per known spell
+; its key ("Plugin.esp|0xLOCAL"), incantation and name; "" leaves that one out. The stop words are
+; always in. What it hears arrives as the mod event "VoiceCasting_Heard", strArg "key|heard text",
+; numArg the recogniser's confidence (0..1).
+Function SetVocabulary(String[] asKeys, String[] asCodes, String[] asNames) Global Native
+
+; opens (true) or releases (false) the microphone
+Function SetListening(Bool abListening) Global Native
+
+; when the built-in recogniser casts: 0 once the phrase is finished (after a short silence), 1 as soon
+; as the whole phrase is heard (the default), 2 as soon as the syllables so far fit only one spell.
+; Recognitions below afMinConfidence are reported as unsure instead (finished phrases only).
+; afTolerance: MCM "Match tolerance", 0 (exact only) to 2, 1 the default; negative = default
+Function SetRecognizerOptions(Int aiFire, Float afMinConfidence, Float afTolerance) Global Native
+
+; Casts a known spell (by its "Plugin.esp|0xLOCAL" key) as the player on the next frame; asText is
+; what was said, for the messages. Concentration spells channel in the DLL for VC_ChannelSeconds.
+; The result arrives as the mod event "VoiceCasting_Cast", strArg "reason|key|text" (reason "" = cast);
+; a channel's end as "VoiceCasting_ChannelEnded", strArg why.
+Function CastKey(String asKey, String asText) Global Native
+Function StopChannel() Global Native
+Bool Function IsChanneling() Global Native
+
+; the player's spells (their own, base and race spells) as one number that changes whenever any of
+; them does, even when one is swapped for another
+Int Function SpellSignature() Global Native
+
+; Bind mode. The phrases bound to spells, as parallel lists of spell keys and phrases; they are
+; listened for alongside the spells' own phrases.
+Function SetBindings(String[] asKeys, String[] asPhrases) Global Native
+
+; 1 = the next thing said is captured as ordinary words (Windows dictation), 2 = as a chant of
+; syllables, 0 = stop. It arrives once as the mod event "VoiceCasting_Captured", strArg
+; "words|by winter's teeth" or "chant|zu ra ki ba", numArg the recogniser's confidence.
+Function CapturePhrase(Int aiMode) Global Native
+
+; The incantation table (0.8.0), kept by the DLL in one file per plugin under
+; Data/SKSE/Plugins/VoiceCasting/Incantations/mode<N>/, outside any save. BuildTable reads the files
+; and gives codes to spells with none (spell tomes' and the player's); abReset first drops the codes
+; this machine added (shipped ones stay). Returns how many codes the table has.
+Int Function BuildTable(Int aiMode, Bool abReset) Global Native
+
+; a spell's incantation ("Ka Dibi"), given now if it has none; "" for a spell with no school
+String Function CodeOf(Spell akSpell) Global Native
+
+; codes, files, syllable counts, for the MCM
+String Function TableStatus() Global Native
+
+; how incantations are written for the player: 0 plain ("Ka Dibi"), 1 IPA ("/ka di.bi/" with IPA letters)
+Function SetSpelling(Int aiSpelling) Global Native
+; a plain code in the current spelling (matching always uses the plain one)
+String Function ShownCode(String asCode) Global Native
+
+; MCM "Command certainty": the confidence a mod's command phrase needs to count (0 = the default 0.8)
+Function SetCommandConfidence(Float afConfidence) Global Native
+
+; The MCM's Add-ons page: settings pages other plugins registered through the API (AddMenuPage).
+; MenuBuild asks page aiPage's plugin for its options and returns how many; MenuColumn gives one
+; field of each ("type", "label", "value", "extra", "help"); MenuChange tells the plugin the player
+; changed or clicked option aiOption and returns a message to show ("" for none).
+String[] Function MenuPages() Global Native
+Int Function MenuBuild(Int aiPage) Global Native
+String[] Function MenuColumn(String asField) Global Native
+String Function MenuChange(Int aiPage, Int aiOption, String asValue) Global Native
+
+; bumps whenever a spell is deregistered or registered again, or an incantation changes (0.9.0)
+Int Function RegistrationEpoch() Global Native
+; who took a spell out of voice casting ("player", a mod's name), comma separated; "" = registered
+String Function DeregisteredBy(Spell akSpell) Global Native
+; bind mode: "key|name" of the spell whose incantation asPhrase sounds like (any spell in the table,
+; z counted as s), or "" when none does; name "" when that spell's plugin isn't loaded
+String Function IncantationClash(String asPhrase) Global Native

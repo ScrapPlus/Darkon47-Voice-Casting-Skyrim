@@ -1,0 +1,35 @@
+{
+  "FormKey": "000801:VoiceCasting.esp",
+  "EditorID": "VC_CastModeEffect",
+  "VirtualMachineAdapter": {
+    "Scripts": [
+      {
+        "Name": "VC_CastModeToggle"
+      }
+    ]
+  },
+  "Name": {
+    "TargetLanguage": "English",
+    "Value": "Voice of the Arcane"
+  },
+  "Flags": [
+    "NoHitEvent",
+    "NoDuration",
+    "NoMagnitude",
+    "NoArea",
+    "HideInUI",
+    "Painless"
+  ],
+  "Archetype": {
+    "MutagenObjectType": "MagicEffectArchetype",
+    "Type": "Script"
+  },
+  "CastType": "FireAndForget",
+  "DualCastScale": 1.0,
+  "CastingSoundLevel": "Normal",
+  "Sounds": [],
+  "Description": {
+    "TargetLanguage": "English",
+    "Value": ""
+  }
+}

@@ -1,0 +1,17 @@
+name: "vcspike_hear_content"
+description: "Voice Casting spike: hands event_json.content to Papyrus"
+
+eventCriteria:
+  eventType: "dialogue_player_stt"
+
+response:
+  type: "persistent_generic"
+  content: "{{ vcspike_hear(event_json.content) }}"
+
+audience: "player"
+
+enabled: true
+interrupt: false
+probability: 1
+cooldownSeconds: 0
+priority: 1

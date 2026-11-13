@@ -1,0 +1,62 @@
+{
+  "FormKey": "000800:VoiceCasting.esp",
+  "EditorID": "VC_Quest",
+  "VirtualMachineAdapter": {
+    "Scripts": [
+      {
+        "Name": "VC_Core"
+      }
+    ],
+    "FileName": "",
+    "Aliases": [
+      {
+        "Property": {
+          "Name": "",
+          "Object": "000800:VoiceCasting.esp",
+          "Alias": 0
+        },
+        "Scripts": [
+          {
+            "Name": "VC_PlayerAlias"
+          }
+        ]
+      },
+      {
+        "Property": {
+          "Name": "",
+          "Object": "000800:VoiceCasting.esp",
+          "Alias": 1
+        },
+        "Scripts": [
+          {
+            "Name": "VC_ChannelAlias"
+          }
+        ]
+      }
+    ]
+  },
+  "Name": {
+    "TargetLanguage": "English",
+    "Value": "Voice Casting"
+  },
+  "Flags": [
+    "StartGameEnabled",
+    "RunOnce"
+  ],
+  "NextAliasID": 2,
+  "Aliases": [
+    {
+      "Name": "Player",
+      "Flags": [],
+      "ForcedReference": "000014:Skyrim.esm",
+      "VoiceTypes": "Null"
+    },
+    {
+      "ID": 1,
+      "Name": "PlayerChannel",
+      "Flags": [],
+      "ForcedReference": "000014:Skyrim.esm",
+      "VoiceTypes": "Null"
+    }
+  ]
+}

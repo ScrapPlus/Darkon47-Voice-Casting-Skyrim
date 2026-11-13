@@ -1,0 +1,16 @@
+{
+  "type": "bundle",
+  "id": "silverlous.voicecasting-spike",
+  "author": "SilverLous",
+  "version": "0.0.1",
+  "min_skyrimnet_version": "0.25.0",
+  "title": "Voice Casting (spike)",
+  "tagline": "Phase 0 test: logs how the player's speech-to-text line reaches Papyrus",
+  "description": "Throwaway test bundle for Voice Casting. Triggers on dialogue_player_stt and dialogue_player_text and hands the line to Papyrus decorators that log it. Remove after testing.",
+  "icon": "🎙️",
+  "tags": ["test"],
+  "nsfw": false,
+  "mods": [
+    { "name": "VoiceCastingSpike", "file": "VoiceCastingSpike.esp", "required": true }
+  ]
+}

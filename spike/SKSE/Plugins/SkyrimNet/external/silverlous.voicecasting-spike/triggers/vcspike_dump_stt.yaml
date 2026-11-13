@@ -1,0 +1,17 @@
+name: "vcspike_dump_stt"
+description: "Voice Casting spike: records the raw event_json of a voice line, to learn its field names"
+
+eventCriteria:
+  eventType: "dialogue_player_stt"
+
+response:
+  type: "persistent_generic"
+  content: "[VoiceCasting spike] {{ event_json }}"
+
+audience: "player"
+
+enabled: true
+interrupt: false
+probability: 1
+cooldownSeconds: 0
+priority: 1

@@ -1,0 +1,6 @@
+{
+  "MutagenObjectType": "GlobalFloat",
+  "FormKey": "000804:VoiceCasting.esp",
+  "EditorID": "VC_IdleTimeout",
+  "Data": 30.0
+}

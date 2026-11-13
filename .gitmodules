@@ -1,0 +1,6 @@
+[submodule "submods/Metamagic"]
+	path = submods/Metamagic
+	url = https://github.com/ScrapPlus/Darkon47-Voice-Casting-Metamagic-Skyrim.git
+[submodule "submods/Recitations"]
+	path = submods/Recitations
+	url = https://github.com/ScrapPlus/Darkon47-Voice-Casting-Recitation-Skyrim.git

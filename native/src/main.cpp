@@ -1,0 +1,32 @@
+#include "api.h"
+#include "describe.h"
+#include "incant.h"
+#include "papyrus.h"
+
+namespace
+{
+	void on_message(SKSE::MessagingInterface::Message* a_msg)
+	{
+		if (a_msg->type == SKSE::MessagingInterface::kPostPostLoad) {
+			// every plugin has loaded and registered its listeners: hand out the API
+			api::send_interface();
+		}
+		if (a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
+			describe::on_data_loaded();
+			describe::install();
+			api::load_player_deregistrations();  // before the build, so they never show
+			// every spell tome's spell has its incantation before any save loads (Papyrus adds the
+			// player's own after a load)
+			incant::build(incant::length_mode(), false);
+		}
+	}
+}
+
+SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
+{
+	SKSE::Init(a_skse);
+	logs::info("VoiceCasting {} loaded", SKSE::GetPluginVersion().string());
+	SKSE::GetPapyrusInterface()->Register(papyrus::register_functions);
+	SKSE::GetMessagingInterface()->RegisterListener(on_message);
+	return true;
+}

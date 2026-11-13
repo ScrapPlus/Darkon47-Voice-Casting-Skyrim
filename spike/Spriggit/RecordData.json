@@ -1,0 +1,26 @@
+{
+  "SpriggitSource": {
+    "PackageName": "Spriggit.Json.Skyrim",
+    "Version": "0.36.14"
+  },
+  "ModKey": "VoiceCastingSpike.esp",
+  "GameRelease": "SkyrimSE",
+  "ModHeader": {
+    "Flags": [
+      "Small"
+    ],
+    "Stats": {
+      "Version": 1.7,
+      "NextFormID": 2049
+    },
+    "Author": "SilverLous",
+    "Description": "Voice Casting phase 0: logs how SkyrimNet hands the player's speech-to-text line to Papyrus.",
+    "MasterReferences": [
+      {
+        "Master": "Skyrim.esm",
+        "FileSize": 0
+      }
+    ],
+    "INTV": 1
+  }
+}

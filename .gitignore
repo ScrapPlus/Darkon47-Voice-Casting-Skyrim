@@ -1,0 +1,5 @@
+# build outputs
+native/package/
+*.dll
+*.pdb
+*.zip

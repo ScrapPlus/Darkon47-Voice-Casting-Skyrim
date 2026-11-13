@@ -1,0 +1,39 @@
+{
+  "FormKey": "000800:VoiceCastingSpike.esp",
+  "EditorID": "VCSpike_Quest",
+  "VirtualMachineAdapter": {
+    "Scripts": [],
+    "FileName": "",
+    "Aliases": [
+      {
+        "Property": {
+          "Name": "",
+          "Object": "000800:VoiceCastingSpike.esp",
+          "Alias": 0
+        },
+        "Scripts": [
+          {
+            "Name": "VCSpike_PlayerAlias"
+          }
+        ]
+      }
+    ]
+  },
+  "Name": {
+    "TargetLanguage": "English",
+    "Value": "Voice Casting Spike"
+  },
+  "Flags": [
+    "StartGameEnabled",
+    "RunOnce"
+  ],
+  "NextAliasID": 1,
+  "Aliases": [
+    {
+      "Name": "Player",
+      "Flags": [],
+      "ForcedReference": "000014:Skyrim.esm",
+      "VoiceTypes": "Null"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "FormKey": "000810:VoiceCasting.esp",
+  "EditorID": "VC_MCMQuest",
+  "VirtualMachineAdapter": {
+    "Scripts": [
+      {
+        "Name": "VC_MCM"
+      }
+    ],
+    "FileName": "",
+    "Aliases": [
+      {
+        "Property": {
+          "Name": "",
+          "Object": "000810:VoiceCasting.esp",
+          "Alias": 0
+        },
+        "Scripts": [
+          {
+            "Name": "SKI_PlayerLoadGameAlias"
+          }
+        ]
+      }
+    ]
+  },
+  "Name": {
+    "TargetLanguage": "English",
+    "Value": "Voice Casting MCM"
+  },
+  "Flags": [
+    "StartGameEnabled",
+    "RunOnce"
+  ],
+  "NextAliasID": 1,
+  "Aliases": [
+    {
+      "Name": "Player",
+      "Flags": [],
+      "ForcedReference": "000014:Skyrim.esm",
+      "VoiceTypes": "Null"
+    }
+  ]
+}
