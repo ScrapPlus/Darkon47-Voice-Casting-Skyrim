@@ -1,6 +1,7 @@
 #pragma once
 
-// Voice Casting's API for SKSE plugins (VoiceCasting.dll 0.9.3 and later; API version 2; functions marked 0.9.6 need that).
+// Voice Casting's API for SKSE plugins (VoiceCasting.dll 0.9.3 and later; API version 2; functions
+// and events marked with a later version need that DLL: test functions with VC_API_HAS).
 // Copy this header into your plugin; it needs nothing from Voice Casting to compile.
 //
 // LAYOUT PROMISE. Nothing in this header ever changes shape:
@@ -57,6 +58,10 @@ namespace VoiceCastingAPI
 		inline constexpr const char* kBurstTick = "bursttick";        // each second of a concentration burst
 		inline constexpr const char* kBurstEnd = "burstend";          // a burst ended
 		inline constexpr const char* kListening = "listening";        // the microphone opened or closed (cast mode)
+		// 0.10.0: modifier words were heard, before the spell they go with is cast: while the phrase
+		// is still being said ("modifiers" grows word by word), or said by themselves and kept for
+		// the next cast ("pending" 1; see SetModifierHold). For showing them ahead of the cast.
+		inline constexpr const char* kModifiers = "modifiers";
 	}
 
 	// The values most hooks use (any name in docs/API.md works; these save typos).
@@ -86,6 +91,8 @@ namespace VoiceCastingAPI
 		inline constexpr const char* kSuccess = "success";                  // int 0/1
 		inline constexpr const char* kFailure = "failure";                  // string
 		inline constexpr const char* kMagickaSpent = "magickaSpent";        // float
+		inline constexpr const char* kKind = "kind";                        // string "spell", "power" or "shout" (0.10.0)
+		inline constexpr const char* kPending = "pending";                  // int 0/1 (the "modifiers" event)
 	}
 
 	// RegisterRecitation's flags
@@ -210,6 +217,14 @@ namespace VoiceCastingAPI
 		// Faces: $EverywhereFont $EverywhereBoldFont $DragonFont $DaedricFont $FalmerFont $DwemerFont
 		// $MageScriptFont $HandwrittenFont $SkyrimBooks. Any thread.
 		bool (*Show)(const char* a_text, const char* a_where, float a_seconds);
+
+		// ---- added in 0.10.0 (test with VC_API_HAS) ----
+
+		// Modifier words said by themselves ("magna", a pause, then the incantation) are kept for
+		// a_seconds and go with the next voice cast in that time, as if said with it. The
+		// "modifiers" event tells you when words are kept ("pending" 1). 0 gives your hold up; the
+		// longest hold any owner asks for is used. Off (0) until someone asks.
+		bool (*SetModifierHold)(const char* a_owner, float a_seconds);
 
 		// (functions added by later versions go here, and only here)
 	};

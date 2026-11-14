@@ -158,6 +158,12 @@ namespace api
 	bool reregister(RE::SpellItem* a_spell, const std::string& a_owner);
 	// who holds a spell's deregistration ("player", a mod's name), comma separated; "" = registered
 	std::string deregistered_by(const RE::SpellItem* a_spell);
+	// A spell whose generated incantation the player switched off (the Grimoire): it keeps its name
+	// and the player's own phrases, but its incantation is not listened for, shown or looked up.
+	// Kept with the deregistrations (all characters).
+	bool incantation_off(const std::string& a_key);
+	bool incantation_off(const RE::SpellItem* a_spell);
+	bool set_incantation_off(RE::SpellItem* a_spell, bool a_off);
 	// bumps on every change to registration or incantations, so Papyrus knows to reread its lists
 	std::int32_t epoch();
 	void bump_epoch();
@@ -226,6 +232,10 @@ namespace api
 	float recitation_idle(const std::string& a_id);                 // seconds since a chunk was heard, -1 if none
 	// a chunk of a recitation heard in the last few seconds: casts wait for the phrase's end
 	bool reading_now();
+	// modifier words said by themselves are kept this long for the next cast (0: not at all); the
+	// longest any owner asked for (SetModifierHold)
+	bool set_modifier_hold(const std::string& a_owner, float a_seconds);
+	float modifier_hold();
 	// a mod's own wish that casts wait for the phrase's end
 	bool set_wait(const std::string& a_owner, bool a_wait);
 	bool wait_requested();

@@ -88,3 +88,18 @@ String Function DeregisteredBy(Spell akSpell) Global Native
 ; bind mode: "key|name" of the spell whose incantation asPhrase sounds like (any spell in the table,
 ; z counted as s), or "" when none does; name "" when that spell's plugin isn't loaded
 String Function IncantationClash(String asPhrase) Global Native
+
+; ---- 0.10.0 ----
+; the MCM's settings that live in MCM Helper's file (MCM\Settings\VoiceCasting.ini), by name:
+; listenPaused, listenUnfocused, shouts, dragonWords, englishWords, shoutNames, shoutCooldown,
+; powers, powerCooldown, linkedCasts (0 off, 1 on)
+Function SetOption(String asName, Float afValue) Global Native
+; the recogniser's engine, microphone, whether it is listening, and what it last heard
+String Function RecognizerStatus() Global Native
+; the player's shouts and powers, one per entry: "key|name|kind|phrases" (kind "shout", "power" or
+; "lesser power"; phrases "" when it isn't listened for). The key binds phrases like a spell's.
+String[] Function ShoutsAndPowers() Global Native
+; a spell keeps its name and the player's own phrases, but its generated incantation is not listened
+; for, shown or looked up (all characters; undo with False)
+Bool Function SetIncantationOff(Spell akSpell, Bool abOff) Global Native
+Bool Function IsIncantationOff(Spell akSpell) Global Native

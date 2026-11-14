@@ -27,7 +27,7 @@ target_include_directories(voicecasting PRIVATE src)
 target_precompile_headers(voicecasting PRIVATE src/pch.h)
 # recog.cpp is the Windows/SAPI side and must not see CommonLib's headers
 set_source_files_properties(src/recog.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-target_link_libraries(voicecasting PRIVATE nlohmann_json::nlohmann_json sapi ole32)
+target_link_libraries(voicecasting PRIVATE nlohmann_json::nlohmann_json sapi ole32 user32)
 
 # test tool: the recogniser on its own, over WAV files (see test/run.ps1)
 # test tool: the incantation generator on made-up spells (see test/incanttest.cpp)
@@ -36,7 +36,7 @@ target_include_directories(incanttest PRIVATE src)
 
 add_executable(recotest test/recotest.cpp src/recog.cpp src/incant_core.cpp)
 target_include_directories(recotest PRIVATE src)
-target_link_libraries(recotest PRIVATE sapi ole32)
+target_link_libraries(recotest PRIVATE sapi ole32 user32)
 
 # the public API header compiled alone, with its layout pinned (test/apicheck.cpp)
 add_executable(apicheck test/apicheck.cpp)

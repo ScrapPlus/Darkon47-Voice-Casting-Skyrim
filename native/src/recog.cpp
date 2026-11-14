@@ -206,6 +206,29 @@ namespace recog
 			return ids;
 		}
 
+		// every word of the phrase is a modifier word (said by themselves, ahead of a spell)
+		bool only_modifiers(const std::string& a_text, const Options& a_options, std::vector<std::string>& a_ids)
+		{
+			if (a_options.modifiers.empty() || a_text.empty()) {
+				return false;
+			}
+			a_ids = leading_modifiers(a_text, a_options);
+			std::size_t words = 0;
+			for (const auto& id : a_ids) {
+				for (const auto& [other, phrase] : a_options.modifiers) {
+					if (other == id) {
+						words += split_words(phrase).size();
+						break;
+					}
+				}
+			}
+			if (a_ids.empty() || words != split_words(a_text).size()) {
+				a_ids.clear();
+				return false;
+			}
+			return true;
+		}
+
 		// What was heard as a run of recitation chunks: the recitation most of them belong to and
 		// their numbers in order, or false when the text is not made of chunks. The grammar only lets
 		// whole chunks through, so this is splitting the text back into them.
@@ -332,6 +355,7 @@ namespace recog
 			std::string              key;
 			std::vector<std::string> words;
 			bool                     chanted;
+			bool                     wait = false;  // Phrase::wait
 			bool                     prefix = false;
 		};
 
@@ -350,7 +374,7 @@ namespace recog
 						continue;
 					}
 					byText.emplace(form, entries.size());
-					entries.push_back({ p.key, split_words(form), p.chanted });
+					entries.push_back({ p.key, split_words(form), p.chanted, p.wait });
 				}
 				for (auto& e : entries) {
 					for (const auto& other : entries) {
@@ -647,7 +671,7 @@ namespace recog
 								g_phrasesDirty = false;
 							}
 							if (g_optionsDirty) {
-								if ((g_options.any_incantation != options.any_incantation || g_options.root_consonants != options.root_consonants || g_options.consonants != options.consonants || g_options.vowels != options.vowels || g_options.max_syllables != options.max_syllables || g_options.modifiers != options.modifiers ||
+								if ((g_options.any_incantation != options.any_incantation || g_options.root_consonants != options.root_consonants || g_options.consonants != options.consonants || g_options.vowels != options.vowels || g_options.max_syllables != options.max_syllables || g_options.modifiers != options.modifiers || g_options.modifier_alone != options.modifier_alone ||
 									     g_options.recitations != options.recitations) &&
 									    !reload) {
 									phrases = g_phrases;  // those options are part of the grammar
@@ -783,7 +807,7 @@ namespace recog
 										// while a passage is being read, or a mod asked, a phrase is never fired early:
 										// a spell's name may start a sentence of it, or a mod's words may still follow
 										entry = options.wait_for_end ? nullptr : index.settle(heard.text, options.fire);
-										if (entry && entry->key.starts_with("cmd:")) {
+										if (entry && (entry->key.starts_with("cmd:") || entry->wait)) {
 											// a mod's command phrase is ordinary words, which a running guess is
 											// easily forced onto: it waits for the finished result and its confidence
 											entry = nullptr;
@@ -793,6 +817,12 @@ namespace recog
 										fired = entry;
 									} else if (take_recitation(heard.text, options, heard.recitation, heard.chunks)) {
 										// a passage read aloud: no spell, reported for the recitation's progress
+										heard.kind = fired ? Kind::kAfterEarly : Kind::kFinal;
+										heard.confidence = phrase->Rule.SREngineConfidence;
+										fired = nullptr;
+									} else if (options.modifier_alone && only_modifiers(heard.text, options, heard.modifiers)) {
+										// modifier words by themselves: the caller keeps them for the next cast
+										heard.modifiers_only = true;
 										heard.kind = fired ? Kind::kAfterEarly : Kind::kFinal;
 										heard.confidence = phrase->Rule.SREngineConfidence;
 										fired = nullptr;
@@ -810,7 +840,7 @@ namespace recog
 									if (!capturing) {
 										if (entry) {
 											heard.key = entry->key;
-										} else if (!guess) {
+										} else if (!guess && !heard.modifiers_only) {
 											heard.syllables = is_incantation(heard.text, options);
 										}
 										if (g_heard && (entry || !guess)) {
@@ -868,6 +898,68 @@ namespace recog
 		return out;
 	}
 
+	std::vector<std::string> dragon_prons(const std::string& a_word)
+	{
+		// The dragon language as the games romanise it: doubled vowels are long, "ah" is the a of
+		// father, "ei" the i of mine, "ey" the a of day, "au" the ow of now, "ir" and "ur" as in fear
+		// and fur. Single i, o and u are said both ways by players (Fus as "foos" or "fuss"), so each
+		// gives two pronunciations; the engine takes whichever the player says.
+		struct Sound
+		{
+			std::string_view letters;
+			std::string_view first;
+			std::string_view second;  // "" when there is only one way
+		};
+		static constexpr Sound kSounds[] = {
+			{ "aa", "aa", "" }, { "ah", "aa", "" }, { "ae", "ay", "eh" }, { "ei", "ay", "" }, { "ey", "ey", "" }, { "ii", "iy", "" },
+			{ "oo", "uw", "" }, { "uu", "uw", "" }, { "au", "aw", "" }, { "ir", "ih r", "iy r" }, { "ur", "er", "uh r" },
+			{ "sh", "sh", "" }, { "th", "th", "" }, { "ch", "ch", "" }, { "zh", "zh", "" }, { "kh", "k", "" },
+			{ "a", "aa", "" }, { "e", "eh", "" }, { "i", "ih", "iy" }, { "o", "ow", "ao" }, { "u", "uw", "ah" },
+			{ "b", "b", "" }, { "d", "d", "" }, { "f", "f", "" }, { "g", "g", "" }, { "h", "h", "" }, { "k", "k", "" }, { "l", "l", "" },
+			{ "m", "m", "" }, { "n", "n", "" }, { "p", "p", "" }, { "r", "r", "" }, { "s", "s", "" }, { "t", "t", "" }, { "v", "v", "" },
+			{ "w", "w", "" }, { "y", "y", "" }, { "z", "z", "" }, { "j", "jh", "" }, { "q", "k", "" }, { "c", "k", "" }, { "x", "k s", "" },
+		};
+		std::string word;
+		for (const unsigned char raw : a_word) {
+			if (raw != '\'') {
+				word += static_cast<char>(std::tolower(raw));
+			}
+		}
+		std::vector<std::string> out{ std::string{} };
+		for (std::size_t at = 0; at < word.size();) {
+			const Sound* found = nullptr;
+			for (const auto& sound : kSounds) {
+				if (word.compare(at, sound.letters.size(), sound.letters) != 0) {
+					continue;
+				}
+				// "ah", "ir" and "ur" only where the consonant closes the syllable ("dah", "nir"), not
+				// where it opens the next one (the h of "aha", the r of "iro")
+				if ((sound.letters == "ah" || sound.letters == "ir" || sound.letters == "ur") && at + 2 < word.size() && std::string_view("aeiou").find(word[at + 2]) != std::string_view::npos) {
+					continue;
+				}
+				found = &sound;
+				break;
+			}
+			if (!found) {
+				return {};
+			}
+			at += found->letters.size();
+			std::vector<std::string> next;
+			for (const auto& soFar : out) {
+				for (const auto phones : { found->first, found->second }) {
+					if (!phones.empty() && next.size() < 4) {
+						next.push_back(soFar + (soFar.empty() ? "" : " ") + std::string(phones));
+					}
+				}
+			}
+			out = std::move(next);
+		}
+		if (out.size() == 1 && out[0].empty()) {
+			return {};
+		}
+		return out;
+	}
+
 	std::string syllables(const std::string& a_word)
 	{
 		std::string out;
@@ -900,6 +992,9 @@ namespace recog
 			out += "<rule id=\"cast\" scope=\"public\"><one-of><item>" + modifier + "<ruleref uri=\"#phrase\"/>" + modifier + "</item>";
 			if (recs) {
 				out += "<item repeat=\"1-\"><ruleref uri=\"#recite\"/></item>";
+			}
+			if (mods && a_options.modifier_alone) {
+				out += "<item repeat=\"1-\"><ruleref uri=\"#modifier\"/></item>";
 			}
 			out += "</one-of></rule>\n";
 			if (mods) {
@@ -940,6 +1035,22 @@ namespace recog
 			}
 			out += "<item>";
 			for (const auto& word : split_words(form)) {
+				if (p.dragon) {
+					// a word of the dragon language: every way its spelling may be said
+					const auto prons = dragon_prons(word);
+					if (prons.size() == 1) {
+						out += std::format("<token sapi:pron=\"{}\">{}</token> ", prons[0], word);
+						continue;
+					}
+					if (prons.size() > 1) {
+						out += "<one-of>";
+						for (const auto& pron : prons) {
+							out += std::format("<item><token sapi:pron=\"{}\">{}</token></item>", pron, word);
+						}
+						out += "</one-of> ";
+						continue;
+					}
+				}
 				const auto pron = p.chanted ? cv_pronunciation(word) : std::string{};
 				if (pron.empty()) {
 					out += xml_escape(word) + " ";

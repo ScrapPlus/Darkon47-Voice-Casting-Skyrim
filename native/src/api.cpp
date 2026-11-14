@@ -21,7 +21,7 @@ namespace api
 		std::recursive_mutex g_lock;  // the state below (hooks run outside it)
 
 		constexpr const char* kEvents[] = { Event::kHeard, Event::kCommand, Event::kPreCast, Event::kPostCast, Event::kRegistration, Event::kRecitation, Event::kBurstTick,
-			Event::kBurstEnd, Event::kListening };
+			Event::kBurstEnd, Event::kListening, Event::kModifiers };
 
 		struct Hooked
 		{
@@ -62,6 +62,8 @@ namespace api
 
 		// lowercase key -> who holds its deregistration
 		std::unordered_map<std::string, std::set<std::string>> g_deregistered;
+		std::set<std::string>                                  g_incantationOff;   // lowercase keys: no generated incantation
+		std::map<std::string, float>                           g_modifierHold;     // owner -> seconds (SetModifierHold)
 		std::unordered_map<std::string, std::string>           g_scriptOverrides;  // SetIncantation
 		std::unordered_map<std::string, std::string>           g_hookOverrides;    // registration hooks
 		std::unordered_map<RE::FormID, RE::FormID>             g_swaps;
@@ -128,6 +130,11 @@ namespace api
 			std::ranges::sort(keys);
 			for (const auto& key : keys) {
 				spells.push_back(key);
+			}
+			// spells that keep their name and bound phrases but whose generated incantation is off
+			auto& quiet = doc["noIncantation"] = nlohmann::ordered_json::array();
+			for (const auto& key : g_incantationOff) {
+				quiet.push_back(key);
 			}
 			std::error_code ec;
 			fs::create_directories(player_file().parent_path(), ec);
@@ -357,6 +364,7 @@ namespace api
 			return menu_option(a_page, { text_or_empty(a_type), text_or_empty(a_id), text_or_empty(a_label), text_or_empty(a_value), text_or_empty(a_extra), text_or_empty(a_help) });
 		}
 		bool i_show(const char* a_text, const char* a_where, float a_seconds) { return show(text_or_empty(a_text), text_or_empty(a_where), a_seconds); }
+		bool i_set_modifier_hold(const char* a_owner, float a_seconds) { return set_modifier_hold(owner_or_default(a_owner), a_seconds); }
 
 		// Append only: a function's place in this table never changes (include/VoiceCastingAPI.h).
 		IVoiceCasting g_interface{
@@ -399,6 +407,8 @@ namespace api
 			i_remove_menu_page,
 			i_menu_option,
 			i_show,
+			// 0.10.0
+			i_set_modifier_hold,
 		};
 	}
 
@@ -421,7 +431,14 @@ namespace api
 					}
 				}
 			}
-			logs::info("api: {} spells you took out of voice casting", g_deregistered.size());
+			if (const auto quiet = doc.find("noIncantation"); quiet != doc.end() && quiet->is_array()) {
+				for (const auto& key : *quiet) {
+					if (key.is_string()) {
+						g_incantationOff.insert(incant::lower(key.get<std::string>()));
+					}
+				}
+			}
+			logs::info("api: {} spells you took out of voice casting, {} without their incantation", g_deregistered.size(), g_incantationOff.size());
 		} catch (const std::exception& e) {
 			logs::warn("api: {} unreadable ({})", player_file().string(), e.what());
 		}
@@ -520,6 +537,62 @@ namespace api
 			announce("registered", a_spell);
 		}
 		return true;
+	}
+
+	bool incantation_off(const std::string& a_key)
+	{
+		std::scoped_lock lock(g_lock);
+		return g_incantationOff.contains(a_key);
+	}
+
+	bool incantation_off(const RE::SpellItem* a_spell)
+	{
+		return a_spell && incantation_off(key_of(a_spell));
+	}
+
+	bool set_incantation_off(RE::SpellItem* a_spell, bool a_off)
+	{
+		const auto key = key_of(a_spell);
+		if (key.empty()) {
+			return false;
+		}
+		{
+			std::scoped_lock lock(g_lock);
+			if (a_off ? !g_incantationOff.insert(key).second : !g_incantationOff.erase(key)) {
+				return true;  // already so
+			}
+			save_player_deregistrations();
+		}
+		bump_epoch();
+		logs::info("api: {} {} its generated incantation", display_key(a_spell), a_off ? "loses" : "gets back");
+		incant::republish();
+		hearing::refresh_phrases();
+		announce(a_off ? "incantation off" : "incantation on", a_spell);
+		return true;
+	}
+
+	bool set_modifier_hold(const std::string& a_owner, float a_seconds)
+	{
+		{
+			std::scoped_lock lock(g_lock);
+			if (std::isfinite(a_seconds) && a_seconds > 0.0f) {
+				g_modifierHold[a_owner] = (std::min)(a_seconds, 120.0f);
+			} else {
+				g_modifierHold.erase(a_owner);
+			}
+		}
+		hearing::refresh_options();
+		return true;
+	}
+
+	float modifier_hold()
+	{
+		std::scoped_lock lock(g_lock);
+		float            longest = 0.0f;
+		for (const auto& [owner, seconds] : g_modifierHold) {
+			longest = (std::max)(longest, seconds);
+		}
+		return longest;
 	}
 
 	std::int32_t epoch()

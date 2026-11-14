@@ -257,3 +257,10 @@ Bool Function Cast(Spell akSpell, String asSaid = "") Global Native
 
 ; ends a running concentration burst; false when none is running
 Bool Function StopBurst() Global Native
+
+; ---- 0.10.0 ----
+; Modifier words said by themselves ("magna", a pause, then the spell) are kept for afSeconds and go
+; with the next voice cast in that time. The event "VoiceCasting_Modifiers" (strArg the words' ids
+; "a,b", numArg 1 when they were kept for the next cast, 0 while a phrase is still being said) lets a
+; script show them before the cast. 0 gives your hold up. Test with Query("has", "SetModifierHold").
+Bool Function SetModifierHold(String asOwner, Float afSeconds) Global Native

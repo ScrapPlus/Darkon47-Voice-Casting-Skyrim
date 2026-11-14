@@ -21,6 +21,60 @@ namespace hearing
 		std::mutex     g_optionsLock;
 		recog::Options g_options;  // as Papyrus last set them (refresh_options adds the modifiers)
 
+		// The MCM's settings that live in MCM Helper's file, handed over by Papyrus (set_option)
+		struct Settings
+		{
+			std::atomic<bool> listenPaused = false;     // keep listening while the game is paused (menus, the console)
+			std::atomic<bool> listenUnfocused = false;  // ... and while another window is in front
+			std::atomic<bool> shouts = true;            // shouts answer the voice
+			std::atomic<bool> dragonWords = true;       // by their words of power: "fus ro dah"
+			std::atomic<bool> englishWords = false;     // by the words' meanings: "force balance push"
+			std::atomic<bool> shoutNames = false;       // by the shout's name: "unrelenting force"
+			std::atomic<bool> shoutCooldown = true;     // a voiced shout waits for, and starts, the shout cooldown
+			std::atomic<bool> powers = false;           // powers and lesser powers answer to their names
+			std::atomic<bool> powerCooldown = true;     // a greater power once a day, as by hand
+			std::atomic<bool> linkedCasts = true;       // spells a shaped spell's scripts cast are shaped alike
+		};
+		Settings g_set;
+
+		// paused: the game is paused or not in front, so nothing is listened for (tick thread)
+		std::atomic<bool> g_paused = false;
+
+		// what a key names: a spell ("Plugin.esp|0x012FCD"), a power ("power:Plugin.esp|0x..."), or
+		// a shout at one of its three strengths ("shout:Plugin.esp|0x...#2"; no "#": the strongest
+		// the player has unlocked)
+		enum class What
+		{
+			kSpell,
+			kLesserPower,
+			kPower,
+			kShout,
+		};
+		struct Named
+		{
+			RE::SpellItem* spell = nullptr;  // what is cast (a shout's spell for that strength)
+			What           kind = What::kSpell;
+			RE::TESShout*  shout = nullptr;
+			int            level = 0;        // 1 to 3
+			float          recovery = 0.0f;  // the shout's cooldown at that strength, seconds
+			std::string    name;
+		};
+		Named named(const std::string& a_key);
+
+		// modifier words said by themselves, kept for the next cast (the API's SetModifierHold)
+		struct Pending
+		{
+			std::vector<std::string> ids;
+			std::chrono::steady_clock::time_point until{};
+		};
+		std::mutex g_pendingLock;
+		Pending    g_pending;
+
+		// what the recogniser said about itself, for the MCM's status box
+		std::mutex  g_statusLock;
+		std::string g_engine, g_microphone, g_problem, g_lastHeard;
+		std::size_t g_phraseCount = 0;
+
 		void send(const char* a_event, const std::string& a_str, float a_num)
 		{
 			SKSE::ModCallbackEvent event{ a_event, a_str.c_str(), a_num, nullptr };
@@ -137,6 +191,22 @@ namespace hearing
 			RE::ObjectRefHandle target;  // a hook's choice of target; empty: the crosshair's, as usual
 		};
 
+		// Linked casts. A spell's script effects often cast helper spells of their own (a prayer whose
+		// script strikes each undead nearby with a hidden spell). Those never pass through a voice
+		// cast, so a shaped cast would leave them as they are. For two seconds after a shaped voice
+		// cast, any spell from the same plugin that the player doesn't know and that is cast from
+		// the player's instant caster (where Papyrus's Spell.Cast goes) is shaped the same way.
+		struct Family
+		{
+			RE::FormID                            spell = 0;
+			const RE::TESFile*                    file = nullptr;
+			float                                 magnitude = 1.0f, duration = 1.0f, area = 1.0f;
+			std::chrono::steady_clock::time_point until{};
+		};
+		std::mutex        g_familyLock;
+		Family            g_family;
+		std::atomic<bool> g_ownCast = false;  // Voice Casting's own CastSpellImmediate is running
+
 		// Duration multipliers: a voice cast with one is remembered for a few seconds, and each of its
 		// effects that lands on someone in that time has its duration scaled. Effectiveness can't do
 		// this (it scales magnitude); the effect's own duration is only known once it lands, and a
@@ -228,6 +298,7 @@ namespace hearing
 
 		RE::SpellItem* shaped(RE::SpellItem* a_spell, float a_magnitude, float a_duration, float a_area)
 		{
+			// usually the main thread; a linked cast may come from a script's thread
 			// multipliers are kept to steps (finer near 1) so near-equal casts share a copy
 			const auto step = [](float a_value) {
 				const float size = a_value < 3.0f ? 0.05f : a_value < 10.0f ? 0.25f : a_value < 100.0f ? 1.0f : 10.0f;
@@ -344,9 +415,16 @@ namespace hearing
 						}
 					}
 				}
+				g_ownCast = true;
 				caster->CastSpellImmediate(cast, false, target, 1.0f, false, 0.0f, a_player);
+				g_ownCast = false;
 				for (const auto& [projectile, range] : ranges) {
 					projectile->data.range = range;
+				}
+				// what this spell's scripts cast in the next moments is shaped alike (see Family)
+				if (g_set.linkedCasts && (a_terms.magnitude != 1.0f || a_terms.duration != 1.0f || a_terms.area != 1.0f)) {
+					std::scoped_lock lock(g_familyLock);
+					g_family = { a_spell->GetFormID(), a_spell->GetFile(0), a_terms.magnitude, a_terms.duration, a_terms.area, Clock::now() + 2s };
 				}
 				g_castExpected = 0;
 				// the cast proper (not a burst's free renewal) is a spell cast for every mod that listens
@@ -527,10 +605,80 @@ namespace hearing
 
 		std::atomic<bool> g_waiting = false;  // the recogniser was last told to wait for phrase ends
 
+		// Debug.Notification's engine function (not in this CommonLibSSE-NG); main thread
+		void notify_plain(const std::string& a_line)
+		{
+			using notify_t = void(const char* a_text, const char* a_sound, bool a_cancelIfQueued);
+			static REL::Relocation<notify_t*> notify{ RELOCATION_ID(52050, 52933) };
+			notify(a_line.c_str(), nullptr, true);
+		}
+
+		// the modifier words said ahead of this cast, then the ones said with it; the kept ones are
+		// used up (main thread)
+		std::string with_pending(const std::string& a_modifiers)
+		{
+			std::string      out;
+			std::scoped_lock lock(g_pendingLock);
+			if (!g_pending.ids.empty() && Clock::now() <= g_pending.until) {
+				for (const auto& id : g_pending.ids) {
+					out += (out.empty() ? "" : ",") + id;
+				}
+			}
+			g_pending = {};
+			if (!a_modifiers.empty()) {
+				out += (out.empty() ? "" : ",") + a_modifiers;
+			}
+			return out;
+		}
+
+		// Nothing is listened for while the game is paused (a menu, the console) or another window
+		// is in front: what is said then is said to someone else. Bind mode's capture opens the
+		// microphone by itself (recog), so it is not affected.
+		bool should_pause()
+		{
+			if (!g_set.listenPaused) {
+				if (auto* ui = RE::UI::GetSingleton(); ui && ui->GameIsPaused()) {
+					return true;
+				}
+			}
+			if (!g_set.listenUnfocused) {
+				if (const auto front = ::GetForegroundWindow()) {
+					DWORD process = 0;
+					::GetWindowThreadProcessId(front, &process);
+					if (process != ::GetCurrentProcessId()) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		void refresh_extras(bool a_always);
+
+		void update_pause()
+		{
+			const bool paused = should_pause();
+			if (paused == g_paused.exchange(paused)) {
+				return;
+			}
+			if (g_listening) {
+				recog::set_listening(!paused);
+				logs::info("recogniser: {}", paused ? "not listening while the game is paused or behind another window" : "listening again");
+			}
+			if (!paused) {
+				// a menu may have changed what the player can say (a word unlocked, a power gained)
+				SKSE::GetTaskInterface()->AddTask([] {
+					refresh_extras(false);
+					send("VoiceCasting_Resumed", "", 0.0f);
+				});
+			}
+		}
+
 		void tick_channels()
 		{
 			for (int n = 0;; ++n) {
 				std::this_thread::sleep_for(50ms);
+				update_pause();
 				if (g_bursting) {
 					SKSE::GetTaskInterface()->AddTask(tick_channel);
 				}
@@ -552,9 +700,13 @@ namespace hearing
 			}
 		}
 
-		// the spell a key names: from the known spells, else looked up (keys from the table are lowercase)
+		// the spell a key names: from the known spells, else looked up (keys from the table are
+		// lowercase); for a power or shout key, the spell that is cast
 		RE::SpellItem* spell_for(const std::string& a_key)
 		{
+			if (a_key.starts_with("shout:") || a_key.starts_with("power:")) {
+				return named(a_key).spell;
+			}
 			RE::FormID id = 0;
 			{
 				std::scoped_lock lock(g_lock);
@@ -577,6 +729,9 @@ namespace hearing
 			auto*      heard = c.form_as<RE::SpellItem>("requested");
 			auto*      spell = c.form_as<RE::SpellItem>("spell");
 			const auto key = c.text("requestedKey");
+			const auto kind = c.text("kind");
+			const bool isShout = kind == "shout";
+			const bool isPower = kind == "power" || kind == "lesser power";
 			const auto text = c.text("heard");
 			const auto modifiers = c.text("modifiers");
 			const auto charges = c.text("recitations");
@@ -596,8 +751,15 @@ namespace hearing
 			// "handled": a hook did the casting itself; nothing is cast or charged here, and it counts
 			// as a success
 			const bool handled = reason.empty() && c.flag("handled");
+			// a shout waits for the Voice to recover, a greater power for the next day, as by hand
+			if (reason.empty() && !handled && isShout && g_set.shoutCooldown && player->GetVoiceRecoveryTime() > 0.0f) {
+				reason = std::format("your Voice has not recovered ({:.0f} s)", std::ceil(player->GetVoiceRecoveryTime()));
+			}
+			if (reason.empty() && !handled && kind == "power" && g_set.powerCooldown && player->IsInCastPowerList(heard)) {
+				reason = "already used today";
+			}
 			if (reason.empty() && !handled) {
-				if (!spell || spell->GetSpellType() != RE::MagicSystem::SpellType::kSpell) {
+				if (!spell || (!isShout && !isPower && spell->GetSpellType() != RE::MagicSystem::SpellType::kSpell)) {
 					reason = "swapped for something that is not a spell";
 				} else {
 					// no ceiling: a submod may empower a spell as far as it likes; only a negative or
@@ -614,6 +776,11 @@ namespace hearing
 					terms.range = sane("range");
 					if (const auto fixed = static_cast<float>(c.number("costOverride", -1.0)); std::isfinite(fixed) && fixed >= 0.0f) {
 						terms.costOverride = fixed;
+					}
+					if (isShout || isPower) {
+						// no magicka and no skill: a shout pays with its cooldown (below), a power with its day
+						terms.costOverride = 0.0f;
+						terms.experience = 0.0f;
 					}
 					if (auto* target = c.form_as<RE::TESObjectREFR>("target")) {
 						terms.target = target->GetHandle();
@@ -645,6 +812,23 @@ namespace hearing
 			if (!spell) {
 				spell = heard;
 			}
+			if (reason.empty() && !handled && isShout && g_set.shoutCooldown) {
+				// the shout's own recovery time, as the game would set it: longer or shorter by what
+				// shortens shouts for this character, and by the cast's cost multiplier (a shaped shout
+				// takes longer to recover from)
+				auto* process = player->GetActorRuntimeData().currentProcess;
+				float recovery = static_cast<float>(c.number("recovery")) * player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kShoutRecoveryMult) * terms.cost;
+				if (process && process->high && std::isfinite(recovery) && recovery > 0.0f) {
+					process->high->voiceRecoveryTime = recovery;
+				}
+			}
+			if (reason.empty() && !handled && kind == "power" && g_set.powerCooldown) {
+				player->AddCastPower(heard);
+			}
+			if (!reason.empty() && (isShout || isPower)) {
+				// Papyrus's messages only know spells: say why it failed here
+				notify_plain(std::format("{}: {}", c.text("name"), reason));
+			}
 			const auto ms = std::chrono::duration<float, std::milli>(Clock::now() - c.at).count();
 			logs::info("cast {} \"{}\" {:.1f} ms after {}{}{}", key, text, ms, c.flag("source") ? "a script asked" : "hearing", handled ? " - handled by a hook" : "", reason.empty() ? "" : " - failed: " + reason);
 			if (!modifiers.empty() || !charges.empty()) {
@@ -670,16 +854,23 @@ namespace hearing
 		// mod holding casts gets the same say; the "postcast" hooks hear how it went.
 		void cast_key(const std::string& a_key, const std::string& a_text, Clock::time_point a_heardAt, bool a_fromPapyrus, const std::string& a_modifiers = {})
 		{
-			auto* heard = spell_for(a_key);
-			auto* player = RE::PlayerCharacter::GetSingleton();
+			const auto what = named(a_key);
+			auto*      heard = what.spell;
+			auto*      player = RE::PlayerCharacter::GetSingleton();
 			if (!heard || !player) {
 				send("VoiceCasting_Cast", "unknown spell|" + a_key + "|" + a_text, 0.0f);
 				return;
 			}
+			const bool extra = what.kind != What::kSpell;
 			auto  context = std::make_shared<api::Context>();
 			auto& c = *context;
 			c.event = VoiceCastingAPI::Event::kPreCast;
 			c.at = a_heardAt;
+			c.put_text("kind", what.kind == What::kShout ? "shout" : what.kind == What::kPower ? "power" : what.kind == What::kLesserPower ? "lesser power" : "spell");
+			c.put_text("name", what.name);
+			c.put_form("shout", what.shout);
+			c.put_int("shoutLevel", what.level);
+			c.put_float("recovery", what.recovery, true);
 			c.put_form("spell", heard, true);
 			c.put_form("requested", heard);
 			c.put_form("target", nullptr, true);
@@ -690,7 +881,7 @@ namespace hearing
 			c.put_int("source", a_fromPapyrus ? 1 : 0);
 			c.put_float("cost", 1.0, true);
 			c.put_float("costOverride", -1.0, true);
-			c.put_float("baseCost", heard->CalculateMagickaCost(player) * setting(0x806, 1.0f));
+			c.put_float("baseCost", extra ? 0.0f : heard->CalculateMagickaCost(player) * setting(0x806, 1.0f));
 			c.put_float("experience", 1.0, true);
 			c.put_float("magnitude", 1.0, true);
 			c.put_float("duration", 1.0, true);
@@ -732,14 +923,28 @@ namespace hearing
 			if (ui && ui->GameIsPaused()) {
 				return;
 			}
-			auto*      spell = spell_for(a_key);
-			const bool native = spell && spell->GetSpellType() == RE::MagicSystem::SpellType::kSpell && setting(0x80E, 0.0f) == 0.0f;
+			const auto what = named(a_key);
+			const bool dry = setting(0x80E, 0.0f) != 0.0f;
+			if (what.kind != What::kSpell) {
+				// a shout or a power: all of it happens here (Papyrus's lists hold spells only)
+				if (!what.spell) {
+					return;
+				}
+				if (dry) {
+					notify_plain(std::format("[dry run] {}", what.name));
+					return;
+				}
+				cast_key(a_key, a_text, a_heardAt, false, with_pending(a_modifiers));
+				return;
+			}
+			auto*      spell = what.spell;
+			const bool native = spell && spell->GetSpellType() == RE::MagicSystem::SpellType::kSpell && !dry;
 			if (!native) {
-				// powers and dry runs keep to the Papyrus path
+				// dry runs keep to the Papyrus path
 				send("VoiceCasting_Heard", a_key + "|" + a_text, 1.0f);
 				return;
 			}
-			cast_key(a_key, a_text, a_heardAt, false, a_modifiers);
+			cast_key(a_key, a_text, a_heardAt, false, with_pending(a_modifiers));
 		}
 
 		// VC_ShowHeard: 'Heard "ka me ro" -> Sparks' on screen for every phrase the recogniser settles
@@ -806,6 +1011,30 @@ namespace hearing
 
 		void route(const recog::Heard& a_heard, Clock::time_point heardAt, const std::string& mods);
 
+		// main thread: the "modifiers" hooks and the Papyrus event, for words heard before their cast
+		void modifiers_heard(const std::string& a_ids, const std::string& a_text, bool a_pending)
+		{
+			if (!g_listening || g_paused) {
+				return;
+			}
+			std::string all = a_ids;
+			if (a_pending) {
+				// everything kept so far, for a full display
+				std::scoped_lock lock(g_pendingLock);
+				all.clear();
+				for (const auto& id : g_pending.ids) {
+					all += (all.empty() ? "" : ",") + id;
+				}
+			}
+			api::Context c;
+			c.event = VoiceCastingAPI::Event::kModifiers;
+			c.put_text("modifiers", all);
+			c.put_text("heard", a_text);
+			c.put_int("pending", a_pending);
+			api::run_hooks(VoiceCastingAPI::Event::kModifiers, c);
+			api::send_event("VoiceCasting_Modifiers", all, a_pending ? 1.0f : 0.0f, nullptr);
+		}
+
 		// main thread: the "heard" hooks see everything the recogniser settles on, speech that is no
 		// spell included. False: a hook cancelled it, or named another spell (cast here).
 		bool heard_hooks(const recog::Heard& a_heard, Clock::time_point a_heardAt, const std::string& a_mods)
@@ -853,8 +1082,35 @@ namespace hearing
 			for (const auto& id : a_heard.modifiers) {
 				mods += (mods.empty() ? "" : ",") + id;
 			}
+			if (a_heard.kind == recog::Kind::kHint) {
+				// modifier words at the start of a phrase still being said: shown before the spell is
+				// cast (the "modifiers" event; Metamagic draws them on the subtitle line)
+				SKSE::GetTaskInterface()->AddTask([mods, text = a_heard.text] { modifiers_heard(mods, text, false); });
+				return;
+			}
 			logs::info("recogniser: {} \"{}\"{} ({:.2f}, {:.0f} ms after its last sound) -> {}", kind, a_heard.text, mods.empty() ? "" : " + " + mods, a_heard.confidence, a_heard.lag_ms,
 				a_heard.key.empty() ? "-" : a_heard.key);
+			if (a_heard.kind != recog::Kind::kAfterEarly) {
+				std::scoped_lock lock(g_statusLock);
+				g_lastHeard = std::format("\"{}\" ({:.0f}%)", a_heard.text, a_heard.confidence * 100.0f);
+			}
+			if (a_heard.modifiers_only) {
+				// modifier words by themselves: kept for the next cast, for as long as a mod asked
+				if (a_heard.kind == recog::Kind::kFinal && a_heard.confidence >= g_minConfidence) {
+					const float hold = api::modifier_hold();
+					if (hold > 0.0f) {
+						{
+							std::scoped_lock lock(g_pendingLock);
+							for (const auto& id : a_heard.modifiers) {
+								g_pending.ids.push_back(id);
+							}
+							g_pending.until = Clock::now() + std::chrono::milliseconds(static_cast<int>(hold * 1000.0f));
+						}
+						SKSE::GetTaskInterface()->AddTask([mods, text = a_heard.text] { modifiers_heard(mods, text, true); });
+					}
+				}
+				return;
+			}
 			if (!a_heard.recitation.empty()) {
 				// part of a passage read aloud (the API's recitations): progress, never a cast
 				if (a_heard.kind == recog::Kind::kFinal) {
@@ -989,7 +1245,10 @@ namespace hearing
 			RE::BSEventNotifyControl ProcessEvent(const RE::SpellsLearned::Event*, RE::BSTEventSource<RE::SpellsLearned::Event>*) override
 			{
 				// a spell tome can fire this more than once; Papyrus folds rereads together
-				SKSE::GetTaskInterface()->AddTask([] { send("VoiceCasting_SpellsChanged", "", 0.0f); });
+				SKSE::GetTaskInterface()->AddTask([] {
+					refresh_extras(false);
+					send("VoiceCasting_SpellsChanged", "", 0.0f);
+				});
 				return RE::BSEventNotifyControl::kContinue;
 			}
 		};
@@ -1009,7 +1268,20 @@ namespace hearing
 		{
 			static std::once_flag once;
 			std::call_once(once, [] {
-				recog::start(on_heard, [](const std::string& a_line) { logs::info("{}", a_line); });
+				recog::start(on_heard, [](const std::string& a_line) {
+					logs::info("{}", a_line);
+					// what it says about itself, for the MCM's status box
+					std::scoped_lock lock(g_statusLock);
+					if (a_line.starts_with("recogniser: engine ")) {
+						g_engine = a_line.substr(19);
+					} else if (a_line.starts_with("recogniser: microphone ") && a_line.find("buffer") == std::string::npos && a_line.find("open") == std::string::npos &&
+							   a_line.find("closed") == std::string::npos) {
+						g_microphone = a_line.substr(23);
+					} else if (a_line.find("not available") != std::string::npos || a_line.find("no audio input") != std::string::npos || a_line.find("did not load") != std::string::npos ||
+							   a_line.find("no recognition context") != std::string::npos) {
+						g_problem = a_line.substr(a_line.find(':') + 2);
+					}
+				});
 				watch_spells();
 				watch_casts();
 				new std::thread(tick_channels);  // lives as long as the game
@@ -1057,6 +1329,9 @@ namespace hearing
 	{
 		std::vector<recog::Phrase> g_spellPhrases;  // from set_vocabulary
 		std::vector<recog::Phrase> g_boundPhrases;  // from set_bindings
+		std::vector<recog::Phrase> g_extraPhrases;  // shouts and powers (refresh_extras)
+		std::vector<std::string>   g_extraLines;    // the same for the MCM: "key|name|kind|phrase; phrase"
+		std::uint64_t              g_extraSignature = 0;
 		std::mutex                 g_phraseLock;
 
 		// "zu ra ki ba": only syllables, so it is listened for as a chant (its own pronunciation)
@@ -1093,7 +1368,7 @@ namespace hearing
 				// a deregistered spell is not listened for at all: not its incantation, its name or
 				// the player's own phrases for it
 				std::scoped_lock lock(g_phraseLock);
-				for (const auto* list : { &g_spellPhrases, &g_boundPhrases }) {
+				for (const auto* list : { &g_spellPhrases, &g_boundPhrases, &g_extraPhrases }) {
 					for (const auto& phrase : *list) {
 						if (api::is_registered(incant::lower(phrase.key))) {
 							phrases.push_back(phrase);
@@ -1110,8 +1385,318 @@ namespace hearing
 				said += (said.empty() ? "" : ", ") + phrases[i].text;
 			}
 			logs::info("vocabulary: {}", said.empty() ? "(no spells)" : said);
+			{
+				std::scoped_lock lock(g_statusLock);
+				g_phraseCount = phrases.size();
+			}
 			recog::set_phrases(std::move(phrases));
 		}
+
+		// "Skyrim.esm|0x013E07" for any form from a plugin ("" for one made in game)
+		std::string form_key(const RE::TESForm* a_form)
+		{
+			const auto* file = a_form ? a_form->GetFile(0) : nullptr;
+			if (!file) {
+				return {};
+			}
+			return std::format("{}|0x{:06X}", file->GetFilename(), a_form->GetFormID() & (file->IsLight() ? 0xFFF : 0xFFFFFF));
+		}
+
+		RE::TESForm* form_from_key(const std::string& a_key)
+		{
+			const auto id = resolve(a_key);
+			return id ? RE::TESForm::LookupByID(id) : nullptr;
+		}
+
+		// how many of a shout's words the player can use: each word known and unlocked (a dragon soul
+		// spent on it), in order
+		int unlocked_words(const RE::TESShout* a_shout)
+		{
+			int n = 0;
+			for (const auto& variation : a_shout->variations) {
+				const auto* word = variation.word;
+				if (!word || !variation.spell || !(word->GetFormFlags() & RE::TESForm::RecordFlags::kUnlocked)) {
+					break;
+				}
+				++n;
+			}
+			return n;
+		}
+
+		Named named(const std::string& a_key)
+		{
+			Named out;
+			if (a_key.starts_with("shout:")) {
+				auto       rest = a_key.substr(6);
+				int        level = 0;
+				const auto hash = rest.rfind('#');
+				if (hash != std::string::npos) {
+					level = std::atoi(rest.c_str() + hash + 1);
+					rest = rest.substr(0, hash);
+				}
+				auto* shout = form_from_key(rest);
+				out.shout = shout ? shout->As<RE::TESShout>() : nullptr;
+				if (!out.shout) {
+					return out;
+				}
+				const int usable = unlocked_words(out.shout);
+				level = level <= 0 ? usable : (std::min)(level, usable);
+				if (level <= 0) {
+					return out;
+				}
+				const auto& variation = out.shout->variations[level - 1];
+				out.kind = What::kShout;
+				out.level = level;
+				out.spell = variation.spell;
+				out.recovery = variation.recoveryTime;
+				out.name = out.shout->GetName() && *out.shout->GetName() ? out.shout->GetName() : "a shout";
+				for (int i = 0; i < level; ++i) {
+					const auto* word = out.shout->variations[i].word;
+					out.name += i == 0 ? " (" : " ";
+					out.name += word && word->GetName() ? word->GetName() : "?";
+				}
+				out.name += ")";
+				return out;
+			}
+			const bool power = a_key.starts_with("power:");
+			RE::FormID id = 0;
+			if (!power) {
+				std::scoped_lock lock(g_lock);
+				if (const auto it = g_spellOf.find(a_key); it != g_spellOf.end()) {
+					id = it->second;
+				}
+			}
+			if (!id) {
+				id = resolve(power ? a_key.substr(6) : a_key);
+			}
+			out.spell = id ? RE::TESForm::LookupByID<RE::SpellItem>(id) : nullptr;
+			if (out.spell) {
+				const auto type = out.spell->GetSpellType();
+				out.kind = type == RE::MagicSystem::SpellType::kPower ? What::kPower : type == RE::MagicSystem::SpellType::kLesserPower ? What::kLesserPower : What::kSpell;
+				out.name = out.spell->GetName() ? out.spell->GetName() : "";
+			}
+			return out;
+		}
+
+		// the player's shouts and powers, as the phrases they answer to (main thread). Rebuilt when
+		// what the player has, or the settings, changed since last time (a_always: anyway).
+		void refresh_extras(bool a_always)
+		{
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			if (!player) {
+				return;
+			}
+			std::vector<RE::TESShout*>  shouts;
+			std::vector<RE::SpellItem*> powers;
+			const auto                  add_list = [&](RE::TESSpellList::SpellData* a_list) {
+                if (!a_list) {
+                    return;
+                }
+                for (std::uint32_t i = 0; i < a_list->numShouts; ++i) {
+                    if (auto* shout = a_list->shouts[i]; shout && std::ranges::find(shouts, shout) == shouts.end()) {
+                        shouts.push_back(shout);
+                    }
+                }
+                for (std::uint32_t i = 0; i < a_list->numSpells; ++i) {
+                    if (auto* spell = a_list->spells[i]; spell && std::ranges::find(powers, spell) == powers.end()) {
+                        powers.push_back(spell);
+                    }
+                }
+			};
+			if (auto* npc = player->GetActorBase()) {
+				add_list(npc->actorEffects);
+			}
+			if (auto* race = player->GetRace()) {
+				add_list(race->actorEffects);
+			}
+			for (auto* spell : player->GetActorRuntimeData().addedSpells) {
+				if (spell && std::ranges::find(powers, spell) == powers.end()) {
+					powers.push_back(spell);
+				}
+			}
+			std::erase_if(powers, [](const RE::SpellItem* s) {
+				const auto type = s->GetSpellType();
+				if (type != RE::MagicSystem::SpellType::kPower && type != RE::MagicSystem::SpellType::kLesserPower) {
+					return true;
+				}
+				// Voice Casting's own Voice of the Arcane: saying its name would only pause listening
+				const auto* file = s->GetFile(0);
+				return !s->GetName() || !*s->GetName() || (file && std::string_view(file->GetFilename()) == "VoiceCasting.esp");
+			});
+
+			// what all of that comes to, so nothing is rebuilt when nothing changed
+			std::uint64_t sig = 1469598103934665603ull;
+			const auto    mix = [&](std::uint64_t a_value) { sig = (sig ^ a_value) * 1099511628211ull; };
+			mix(g_set.shouts);
+			mix(g_set.dragonWords);
+			mix(g_set.englishWords);
+			mix(g_set.shoutNames);
+			mix(g_set.powers);
+			for (const auto* shout : shouts) {
+				mix(shout->GetFormID());
+				mix(static_cast<std::uint64_t>(unlocked_words(shout)));
+			}
+			for (const auto* power : powers) {
+				mix(power->GetFormID());
+			}
+			for (const auto* shout : shouts) {
+				mix(api::is_registered(incant::lower("shout:" + form_key(shout))));
+			}
+			for (const auto* power : powers) {
+				mix(api::is_registered(incant::lower("power:" + form_key(power))));
+			}
+			if (!a_always && sig == g_extraSignature) {
+				return;
+			}
+			g_extraSignature = sig;
+
+			std::vector<recog::Phrase> phrases;
+			std::vector<std::string>   lines;
+			const auto                 clean = [](std::string a_text) {
+                // the recogniser's words: letters, apostrophes and spaces
+                for (auto& c : a_text) {
+                    if (!std::isalpha(static_cast<unsigned char>(c)) && c != '\'') {
+                        c = ' ';
+                    }
+                }
+                return a_text;
+			};
+			for (auto* shout : shouts) {
+				const int usable = unlocked_words(shout);
+				const auto key = form_key(shout);
+				if (usable <= 0 || key.empty()) {
+					continue;
+				}
+				std::string said;
+				if (g_set.shouts && api::is_registered(incant::lower("shout:" + key))) {
+					std::string dragon, english;
+					for (int level = 1; level <= usable; ++level) {
+						const auto* word = shout->variations[level - 1].word;
+						dragon += (dragon.empty() ? "" : " ") + clean(word->GetName() ? word->GetName() : "");
+						english += (english.empty() ? "" : " ") + clean(word->translation.c_str());
+						const auto levelKey = std::format("shout:{}#{}", key, level);
+						if (g_set.dragonWords) {
+							// "fus" alone may be the start of "fus ro": the recogniser lets a running guess
+							// through only for the longest, so every strength is heard as said
+							phrases.push_back({ levelKey, dragon, false, false, true });
+							said += (said.empty() ? "" : "; ") + dragon;
+						}
+						if (g_set.englishWords && !english.empty()) {
+							phrases.push_back({ levelKey, english, false, false, false, true });
+							said += (said.empty() ? "" : "; ") + english;
+						}
+					}
+					if (g_set.shoutNames && shout->GetName() && *shout->GetName()) {
+						// the shout's name: the strongest the player has
+						phrases.push_back({ "shout:" + key, clean(shout->GetName()), false, false, false, true });
+						said += (said.empty() ? "" : "; ") + std::string(shout->GetName());
+					}
+				}
+				lines.push_back(std::format("shout:{}|{}|shout|{}", key, shout->GetName() ? shout->GetName() : "", said));
+			}
+			for (auto* power : powers) {
+				const auto key = form_key(power);
+				if (key.empty()) {
+					continue;
+				}
+				std::string said;
+				if (g_set.powers && api::is_registered(incant::lower("power:" + key))) {
+					phrases.push_back({ "power:" + key, clean(power->GetName()), false, false, false, true });
+					said = power->GetName();
+				}
+				const bool lesser = power->GetSpellType() == RE::MagicSystem::SpellType::kLesserPower;
+				lines.push_back(std::format("power:{}|{}|{}|{}", key, power->GetName(), lesser ? "lesser power" : "power", said));
+			}
+			{
+				std::scoped_lock lock(g_phraseLock);
+				g_extraPhrases = std::move(phrases);
+				g_extraLines = std::move(lines);
+			}
+			publish();
+		}
+
+		// Linked casts (see Family): the player's instant caster is how Papyrus's Spell.Cast casts
+		struct CastHook
+		{
+			static void thunk(RE::MagicCaster* a_this, RE::MagicItem* a_spell, bool a_noHitEffectArt, RE::TESObjectREFR* a_target, float a_effectiveness, bool a_hostileOnly, float a_magnitudeOverride,
+				RE::Actor* a_blame)
+			{
+				if (!g_ownCast && a_spell && a_this) {
+					if (auto* spell = a_spell->As<RE::SpellItem>()) {
+						Family family;
+						{
+							std::scoped_lock lock(g_familyLock);
+							family = g_family;
+						}
+						auto* player = RE::PlayerCharacter::GetSingleton();
+						if (family.spell && Clock::now() <= family.until && player && a_this->GetCasterAsActor() == player && spell->GetFormID() != family.spell && family.file &&
+							spell->GetFile(0) == family.file && !player->HasSpell(spell)) {
+							auto* copy = shaped(spell, family.magnitude, family.duration, family.area);
+							if (copy != spell) {
+								logs::info("linked cast: {} ({:08X}), cast by the shaped spell's scripts, is shaped alike", spell->GetName(), spell->GetFormID());
+								a_spell = copy;
+							}
+						}
+					}
+				}
+				func(a_this, a_spell, a_noHitEffectArt, a_target, a_effectiveness, a_hostileOnly, a_magnitudeOverride, a_blame);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+	}
+
+	void install_hooks()
+	{
+		REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_ActorMagicCaster[0] };
+		CastHook::func = vtable.write_vfunc(1, CastHook::thunk);
+		logs::info("linked casts: watching the player's instant caster");
+	}
+
+	void set_setting(const std::string& a_name, float a_value)
+	{
+		const bool on = a_value != 0.0f;
+		const auto name = incant::lower(a_name);
+		std::atomic<bool>* flag = name == "listenpaused" ? &g_set.listenPaused :
+		                          name == "listenunfocused" ? &g_set.listenUnfocused :
+		                          name == "shouts" ? &g_set.shouts :
+		                          name == "dragonwords" ? &g_set.dragonWords :
+		                          name == "englishwords" ? &g_set.englishWords :
+		                          name == "shoutnames" ? &g_set.shoutNames :
+		                          name == "shoutcooldown" ? &g_set.shoutCooldown :
+		                          name == "powers" ? &g_set.powers :
+		                          name == "powercooldown" ? &g_set.powerCooldown :
+		                          name == "linkedcasts" ? &g_set.linkedCasts :
+		                                                  nullptr;
+		if (!flag) {
+			logs::warn("setting \"{}\" is unknown", a_name);
+			return;
+		}
+		if (flag->exchange(on) != on) {
+			logs::info("setting {} = {}", a_name, on);
+			SKSE::GetTaskInterface()->AddTask([] { refresh_extras(false); });
+		}
+	}
+
+	std::vector<std::string> extra_lines()
+	{
+		refresh_extras(false);
+		std::scoped_lock lock(g_phraseLock);
+		return g_extraLines;
+	}
+
+	std::string status()
+	{
+		std::scoped_lock lock(g_statusLock);
+		std::string      out;
+		out += "Recogniser: " + (g_engine.empty() ? std::string("not started yet") : g_engine) + "\n";
+		out += "Microphone: " + (g_microphone.empty() ? std::string("not opened yet") : g_microphone) + "\n";
+		if (!g_problem.empty()) {
+			out += "Problem: " + g_problem + "\n";
+		}
+		out += std::format("Cast mode: {}\n", g_listening ? (g_paused ? "on, waiting (game paused or in the background)" : "on, listening") : "off (the microphone is closed)");
+		out += std::format("Phrases listened for: {}\n", g_phraseCount);
+		out += "Last heard: " + (g_lastHeard.empty() ? std::string("nothing yet") : g_lastHeard);
+		return out;
 	}
 
 	void refresh_phrases()
@@ -1145,6 +1730,8 @@ namespace hearing
 			g_spellPhrases = std::move(phrases);
 		}
 		publish();
+		// shouts and powers ride along with every spell list (cast mode starting, a spell learned)
+		SKSE::GetTaskInterface()->AddTask([] { refresh_extras(false); });
 	}
 
 	void set_bindings(const std::vector<std::string>& a_keys, const std::vector<std::string>& a_phrases)
@@ -1201,6 +1788,7 @@ namespace hearing
 			options.recitations.push_back({ id, std::move(chunks) });
 		}
 		options.wait_for_end = api::reading_now() || api::wait_requested();
+		options.modifier_alone = api::modifier_hold() > 0.0f;
 		g_waiting = options.wait_for_end;
 		recog::set_options(options);
 	}
@@ -1209,7 +1797,8 @@ namespace hearing
 	{
 		ensure_started();
 		const bool was = g_listening.exchange(a_listening);
-		recog::set_listening(a_listening);
+		g_paused = should_pause();
+		recog::set_listening(a_listening && !g_paused);
 		if (was && !a_listening) {
 			stop_channel();  // cast mode ended
 		}

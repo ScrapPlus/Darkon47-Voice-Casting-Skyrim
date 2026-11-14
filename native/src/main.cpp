@@ -1,6 +1,7 @@
 #include "api.h"
 #include "describe.h"
 #include "incant.h"
+#include "listen.h"
 #include "papyrus.h"
 
 namespace
@@ -14,6 +15,7 @@ namespace
 		if (a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
 			describe::on_data_loaded();
 			describe::install();
+			hearing::install_hooks();
 			api::load_player_deregistrations();  // before the build, so they never show
 			// every spell tome's spell has its incantation before any save loads (Papyrus adds the
 			// player's own after a load)

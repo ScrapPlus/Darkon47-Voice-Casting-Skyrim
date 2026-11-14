@@ -21,6 +21,8 @@ namespace recog
 		std::string text;     // the words to listen for
 		bool        chanted;  // an incantation: CV syllables with their own pronunciation, not the dictionary's
 		bool        listed = false;  // a chant always in the grammar (a bound phrase), even when incantations are heard as syllables
+		bool        dragon = false;  // words of the dragon language (a shout): each is said as its spelling reads (dragon_prons)
+		bool        wait = false;    // never fires from a running guess: ordinary words (a power's name, a shout's translation) or a single word
 	};
 
 	enum class Fire
@@ -83,6 +85,11 @@ namespace recog
 		// it) or when a mod asks (words it registered may follow an incantation). Not part of the
 		// grammar, so changing it is cheap.
 		bool wait_for_end = false;
+
+		// Modifier words may be said by themselves, ahead of a spell (the API's SetModifierHold): such
+		// a phrase is reported with Heard::modifiers_only, and the caller keeps the words for the next
+		// cast. Part of the grammar.
+		bool modifier_alone = false;
 	};
 
 	enum class Kind
@@ -107,6 +114,7 @@ namespace recog
 		std::vector<std::string> modifiers;  // ids of the modifier words heard around it, in order (text is without them)
 		std::string              recitation;  // a recitation's id when what was heard was its chunks, not a spell
 		std::vector<int>         chunks;      // those chunks' numbers, in the order heard
+		bool                     modifiers_only = false;  // nothing but modifier words was said (Options::modifier_alone)
 	};
 
 	using HeardFn = std::function<void(const Heard&)>;
@@ -148,6 +156,11 @@ namespace recog
 
 	// SAPI phones for one CV syllable or word ("dobi" -> "d ow b iy"); "" if it is not plain CV.
 	std::string cv_pronunciation(const std::string& a_word);
+
+	// SAPI phones for a word of the dragon language, from its spelling: "fus" -> "f uw s" and
+	// "f ah s"; "dah" -> "d aa". Up to four ways to say it (the romanisation leaves some vowels
+	// open); none when the word holds something other than letters (it is left to the dictionary).
+	std::vector<std::string> dragon_prons(const std::string& a_word);
 
 	// "dafumusiki" -> "da fu mu si ki"
 	std::string syllables(const std::string& a_word);

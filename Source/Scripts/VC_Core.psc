@@ -186,7 +186,29 @@ Function SyncNative() Global
     ; spelling lives in MCM Helper's settings file (MCM\Settings\VoiceCasting.ini), not the save
     VoiceCastingNative.SetSpelling(MCM.GetModSettingInt("VoiceCasting", "iSpelling:Incantations"))
     VoiceCastingNative.SetCommandConfidence(MCM.GetModSettingFloat("VoiceCasting", "fCommandCertainty:Recognizer"))
+    PushOptions()
     ; the DLL builds its own table (startup, VC_Incant.BuildAll); nothing to load from Papyrus
+EndFunction
+
+; 0.10.0: the settings kept in MCM Helper's file (MCM\Settings\VoiceCasting.ini) that the DLL reads
+Function PushOptions() Global
+    If SKSE.GetPluginVersion("VoiceCasting") <= 0
+        Return
+    EndIf
+    PushOption("listenPaused", "bListenPaused:Listening")
+    PushOption("listenUnfocused", "bListenUnfocused:Listening")
+    PushOption("linkedCasts", "bLinkedCasts:Casting")
+    PushOption("shouts", "bShouts:Shouts")
+    PushOption("dragonWords", "bDragonWords:Shouts")
+    PushOption("englishWords", "bEnglishWords:Shouts")
+    PushOption("shoutNames", "bShoutNames:Shouts")
+    PushOption("shoutCooldown", "bShoutCooldown:Shouts")
+    PushOption("powers", "bPowers:Powers")
+    PushOption("powerCooldown", "bPowerCooldown:Powers")
+EndFunction
+
+Function PushOption(String asName, String asSetting) Global
+    VoiceCastingNative.SetOption(asName, MCM.GetModSettingBool("VoiceCasting", asSetting) as Float)
 EndFunction
 
 Event OnKeyDown(Int aiKeyCode)
@@ -340,6 +362,9 @@ Event OnNativeCast(String asEventName, String asStrArg, Float afNumArg, Form akS
     String heard = StringUtil.Substring(rest, cut + 1)
     lastNativeHeard = Utility.GetCurrentRealTime()
     lastHeard = lastNativeHeard
+    If StringUtil.Find(spellKey, "shout:") == 0 || StringUtil.Find(spellKey, "power:") == 0
+        Return ; shouts and powers: the DLL shows its own messages
+    EndIf
     Int idx = FindKey(spellKey)
     If idx < 0
         Return

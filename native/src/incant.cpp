@@ -346,7 +346,9 @@ namespace incant
 					it->second = code;
 				}
 			}
-			std::erase_if(codes, [](const auto& a_entry) { return !api::is_registered(a_entry.first); });
+			// ... and so are spells whose generated incantation the player switched off (they keep
+			// their name and bound phrases)
+			std::erase_if(codes, [](const auto& a_entry) { return !api::is_registered(a_entry.first) || api::incantation_off(a_entry.first); });
 			table::set(codes);
 		}
 
@@ -523,8 +525,8 @@ namespace incant
 
 	std::string code_for(RE::SpellItem* a_spell)
 	{
-		if (!a_spell || !api::is_registered(a_spell)) {
-			return {};  // a deregistered spell shows no incantation anywhere
+		if (!a_spell || !api::is_registered(a_spell) || api::incantation_off(a_spell)) {
+			return {};  // a deregistered spell, or one whose incantation is off, shows none anywhere
 		}
 		if (auto code = table::display(a_spell); !code.empty()) {
 			return code;

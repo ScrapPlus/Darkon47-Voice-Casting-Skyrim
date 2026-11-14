@@ -31,7 +31,9 @@ static_assert(offsetof(IVoiceCasting, AddMenuPage) == 264);
 static_assert(offsetof(IVoiceCasting, RemoveMenuPage) == 272);
 static_assert(offsetof(IVoiceCasting, MenuOption) == 280);
 static_assert(offsetof(IVoiceCasting, Show) == 288);
-static_assert(sizeof(IVoiceCasting) >= 296);
+// added in 0.10.0
+static_assert(offsetof(IVoiceCasting, SetModifierHold) == 296);
+static_assert(sizeof(IVoiceCasting) >= 304);
 
 static bool cast_stub(RE::SpellItem*, const char*)
 {

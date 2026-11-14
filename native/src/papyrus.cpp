@@ -117,6 +117,38 @@ namespace papyrus
 			hearing::set_command_confidence(a_confidence);
 		}
 
+		// 0.10.0: the MCM's settings kept in MCM Helper's file (hearing::set_setting names them)
+		void SetOption(RE::StaticFunctionTag*, RE::BSFixedString a_name, float a_value)
+		{
+			hearing::set_setting(a_name.c_str(), a_value);
+		}
+
+		RE::BSFixedString RecognizerStatus(RE::StaticFunctionTag*)
+		{
+			return hearing::status();
+		}
+
+		// the player's shouts and powers: "key|name|kind|phrase; phrase"
+		std::vector<RE::BSFixedString> ShoutsAndPowers(RE::StaticFunctionTag*)
+		{
+			std::vector<RE::BSFixedString> out;
+			for (const auto& line : hearing::extra_lines()) {
+				out.emplace_back(line);
+			}
+			return out;
+		}
+
+		// a spell keeps its name and the player's phrases, but its generated incantation is not listened for
+		bool SetIncantationOff(RE::StaticFunctionTag*, RE::SpellItem* a_spell, bool a_off)
+		{
+			return api::set_incantation_off(a_spell, a_off);
+		}
+
+		bool IsIncantationOff(RE::StaticFunctionTag*, RE::SpellItem* a_spell)
+		{
+			return api::incantation_off(a_spell);
+		}
+
 		// ---- the MCM's Add-ons page: pages other plugins registered (api::add_menu_page) ----
 		std::vector<api::MenuOptionData> g_menu;  // the page as last built (script thread, menu open)
 
@@ -313,13 +345,14 @@ namespace papyrus
 			// "has": is this later-added Papyrus function in this DLL? (older DLLs answer "" to it)
 			if (text_of(a_what) == "has") {
 				const auto name = text_of(a_argument);
-				return name == "ShapedLike" || name == "ShapedCopy" ? "1" : "";
+				return name == "ShapedLike" || name == "ShapedCopy" || name == "SetModifierHold" ? "1" : "";
 			}
 			return api::query(text_of(a_what), text_of(a_argument));
 		}
 
 		// ---- shaped copies, for scripts that cast a second spell on a voice-cast spell's behalf
 		RE::SpellItem* ShapedLike(RE::StaticFunctionTag*, RE::SpellItem* a_cast, RE::SpellItem* a_other) { return hearing::shaped_like(a_cast, a_other); }
+		bool SetModifierHold(RE::StaticFunctionTag*, RE::BSFixedString a_owner, float a_seconds) { return api::set_modifier_hold(owner_of(a_owner), a_seconds); }
 		RE::SpellItem* ShapedCopy(RE::StaticFunctionTag*, RE::SpellItem* a_spell, float a_magnitude, float a_duration, float a_area)
 		{
 			return hearing::shaped_copy(a_spell, a_magnitude, a_duration, a_area);
@@ -434,6 +467,12 @@ namespace papyrus
 		a_vm->RegisterFunction("RegistrationEpoch", kScript, RegistrationEpoch);
 		a_vm->RegisterFunction("DeregisteredBy", kScript, DeregisteredBy);
 		a_vm->RegisterFunction("IncantationClash", kScript, IncantationClash);
+		a_vm->RegisterFunction("SetOption", kScript, SetOption);
+		a_vm->RegisterFunction("RecognizerStatus", kScript, RecognizerStatus);
+		a_vm->RegisterFunction("ShoutsAndPowers", kScript, ShoutsAndPowers);
+		a_vm->RegisterFunction("SetIncantationOff", kScript, SetIncantationOff);
+		a_vm->RegisterFunction("IsIncantationOff", kScript, IsIncantationOff);
+		a_vm->RegisterFunction("SetModifierHold", kApiScript, SetModifierHold);
 
 		a_vm->RegisterFunction("GetApiVersion", kApiScript, GetApiVersion);
 		a_vm->RegisterFunction("Deregister", kApiScript, Deregister);

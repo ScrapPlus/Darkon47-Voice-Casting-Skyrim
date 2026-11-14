@@ -44,6 +44,20 @@ namespace hearing
 	// the player's spells (own, base, race) as one number that changes whenever any of them does
 	std::uint32_t spell_signature();
 
+	// kDataLoaded: watches the player's instant caster, so helper spells a shaped spell's scripts
+	// cast are shaped alike (linked casts)
+	void install_hooks();
+
+	// the MCM's settings kept in MCM Helper's file: listenPaused, listenUnfocused, shouts,
+	// dragonWords, englishWords, shoutNames, shoutCooldown, powers, powerCooldown, linkedCasts
+	void set_setting(const std::string& a_name, float a_value);
+
+	// the player's shouts and powers, "key|name|kind|phrase; phrase" (phrases "" when not listened for)
+	std::vector<std::string> extra_lines();
+
+	// the recogniser's engine, microphone, state and what it last heard, for the MCM
+	std::string status();
+
 	// A voice cast with metamagic casts a shaped copy of its spell (listen.cpp, shaped). For scripts
 	// that cast a second spell on its behalf: a_other with the multipliers of a_cast when a_cast is
 	// such a copy, else a_other. Any thread.
