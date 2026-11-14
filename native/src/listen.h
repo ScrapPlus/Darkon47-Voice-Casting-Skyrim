@@ -43,4 +43,11 @@ namespace hearing
 
 	// the player's spells (own, base, race) as one number that changes whenever any of them does
 	std::uint32_t spell_signature();
+
+	// A voice cast with metamagic casts a shaped copy of its spell (listen.cpp, shaped). For scripts
+	// that cast a second spell on its behalf: a_other with the multipliers of a_cast when a_cast is
+	// such a copy, else a_other. Any thread.
+	RE::SpellItem* shaped_like(RE::SpellItem* a_cast, RE::SpellItem* a_other);
+	// a copy of a_spell with these multipliers (kept for the session); a_spell itself when nothing changes
+	RE::SpellItem* shaped_copy(RE::SpellItem* a_spell, float a_magnitude, float a_duration, float a_area);
 }

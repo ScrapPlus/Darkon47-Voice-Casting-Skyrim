@@ -220,6 +220,12 @@ namespace hearing
 		// resistances treat it alike; it is a form of its own only to things that test for the exact
 		// spell. A copy is a runtime form, and one still in flight or in effect when the game is
 		// saved is not in the save.
+		// The copies, and each copy's numbers by its form id (for shaped_like). Casts are made on the
+		// main thread, but other mods' scripts ask from Papyrus threads (ShapedLike), hence the lock.
+		std::mutex                                                             g_shapeLock;
+		std::map<std::pair<RE::FormID, std::array<int, 3>>, RE::SpellItem*> g_copies;
+		std::map<RE::FormID, std::array<int, 3>>                             g_shapes;
+
 		RE::SpellItem* shaped(RE::SpellItem* a_spell, float a_magnitude, float a_duration, float a_area)
 		{
 			// multipliers are kept to steps (finer near 1) so near-equal casts share a copy
@@ -231,8 +237,9 @@ namespace hearing
 			if (steps == std::array<int, 3>{ 100, 100, 100 }) {
 				return a_spell;
 			}
-			static std::map<std::pair<RE::FormID, std::array<int, 3>>, RE::SpellItem*> copies;  // main thread only
-			const auto key = std::make_pair(a_spell->GetFormID(), steps);
+			std::scoped_lock lock(g_shapeLock);
+			auto&            copies = g_copies;
+			const auto       key = std::make_pair(a_spell->GetFormID(), steps);
 			if (const auto it = copies.find(key); it != copies.end()) {
 				return it->second;
 			}
@@ -284,6 +291,7 @@ namespace hearing
 				copy->effects.push_back(twin);
 			}
 			copies.emplace(key, copy);
+			g_shapes[copy->GetFormID()] = steps;
 			logs::info("shape: copy {:08X} of {} ({:08X}), magnitude x{:.2f}, duration x{:.2f}, area x{:.2f}; effects (magnitude/duration/area) {} -> {}", copy->GetFormID(), a_spell->GetName(),
 				a_spell->GetFormID(), magnitude, duration, area, was, now);
 			return copy;
@@ -1214,5 +1222,35 @@ namespace hearing
 				api::send_event("VoiceCasting_Listening", "", a_listening ? 1.0f : 0.0f, nullptr);
 			});
 		}
+	}
+
+	// For other mods' scripts that cast a second spell on a voice-cast spell's behalf (a script
+	// effect that casts at each target, a sentry that fires later): the second spell as a copy with
+	// the same magnitude, duration and area multipliers as a_cast, when a_cast is one of the shaped
+	// copies; a_other itself when a_cast was a plain cast or is no spell of ours.
+	RE::SpellItem* shaped_like(RE::SpellItem* a_cast, RE::SpellItem* a_other)
+	{
+		if (!a_cast || !a_other) {
+			return a_other;
+		}
+		std::array<int, 3> steps{};
+		{
+			std::scoped_lock lock(g_shapeLock);
+			const auto       it = g_shapes.find(a_cast->GetFormID());
+			if (it == g_shapes.end()) {
+				return a_other;
+			}
+			steps = it->second;
+		}
+		return shaped(a_other, static_cast<float>(steps[0]) / 100.0f, static_cast<float>(steps[1]) / 100.0f, static_cast<float>(steps[2]) / 100.0f);
+	}
+
+	RE::SpellItem* shaped_copy(RE::SpellItem* a_spell, float a_magnitude, float a_duration, float a_area)
+	{
+		if (!a_spell) {
+			return nullptr;
+		}
+		const auto positive = [](float a_value) { return a_value > 0.0f ? a_value : 1.0f; };
+		return shaped(a_spell, positive(a_magnitude), positive(a_duration), positive(a_area));
 	}
 }

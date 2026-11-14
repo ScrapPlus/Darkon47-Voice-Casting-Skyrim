@@ -308,7 +308,22 @@ namespace papyrus
 			hearing::stop_channel();
 			return true;
 		}
-		RE::BSFixedString Query(RE::StaticFunctionTag*, RE::BSFixedString a_what, RE::BSFixedString a_argument) { return api::query(text_of(a_what), text_of(a_argument)); }
+		RE::BSFixedString Query(RE::StaticFunctionTag*, RE::BSFixedString a_what, RE::BSFixedString a_argument)
+		{
+			// "has": is this later-added Papyrus function in this DLL? (older DLLs answer "" to it)
+			if (text_of(a_what) == "has") {
+				const auto name = text_of(a_argument);
+				return name == "ShapedLike" || name == "ShapedCopy" ? "1" : "";
+			}
+			return api::query(text_of(a_what), text_of(a_argument));
+		}
+
+		// ---- shaped copies, for scripts that cast a second spell on a voice-cast spell's behalf
+		RE::SpellItem* ShapedLike(RE::StaticFunctionTag*, RE::SpellItem* a_cast, RE::SpellItem* a_other) { return hearing::shaped_like(a_cast, a_other); }
+		RE::SpellItem* ShapedCopy(RE::StaticFunctionTag*, RE::SpellItem* a_spell, float a_magnitude, float a_duration, float a_area)
+		{
+			return hearing::shaped_copy(a_spell, a_magnitude, a_duration, a_area);
+		}
 
 		// ---- held casts: Papyrus's pre-cast. A cast's values by name; cast 0 is the last finished one.
 		bool HoldCasts(RE::StaticFunctionTag*, RE::BSFixedString a_owner, bool a_hold) { return api::hold_casts(owner_of(a_owner), a_hold); }
@@ -450,6 +465,8 @@ namespace papyrus
 		a_vm->RegisterFunction("Query", kApiScript, Query);
 		a_vm->RegisterFunction("HoldCasts", kApiScript, HoldCasts);
 		a_vm->RegisterFunction("SetCastHoldSeconds", kApiScript, SetCastHoldSeconds);
+		a_vm->RegisterFunction("ShapedLike", kApiScript, ShapedLike);
+		a_vm->RegisterFunction("ShapedCopy", kApiScript, ShapedCopy);
 		a_vm->RegisterFunction("ReleaseCast", kApiScript, ReleaseCast);
 		a_vm->RegisterFunction("GetCastFloat", kApiScript, GetCastFloat);
 		a_vm->RegisterFunction("SetCastFloat", kApiScript, SetCastFloat);

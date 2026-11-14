@@ -1,4 +1,4 @@
-# Voice Casting API (VoiceCasting.dll 0.9.6, API version 2)
+# Voice Casting API (VoiceCasting.dll 0.9.7, API version 2)
 
 Voice Casting lets the player cast spells by speaking their names or incantations. This API lets
 other mods hear what the player says, change anything about a voice cast, react to it, shape
@@ -488,3 +488,20 @@ Offline, with Windows text-to-speech through the real recogniser code:
 - `apicheck` compiles the header alone and checks the size test and every function's place.
 
 The hooks, held casts, target and count changes haven't been run in game yet.
+
+## Metamagic for spells your scripts cast (0.9.7, Papyrus)
+
+A voice cast made stronger, longer or wider casts a copy of its spell with those numbers changed
+on its effects. A script effect of that spell that casts a second spell (at each target, from a
+placed object, later on a timer) misses the change unless it asks for that spell shaped alike:
+
+```papyrus
+if SKSE.GetPluginVersion("VoiceCasting") > 0 && VoiceCastingApi.Query("has", "ShapedLike") == "1"
+    Spell cast = PO3_SKSEFunctions.GetActiveEffectSpell(self) as Spell   ; the spell this effect came from
+    Spell shot = VoiceCastingApi.ShapedLike(cast, MyShot)                ; MyShot itself after a plain cast
+endif
+```
+
+`ShapedCopy(akSpell, afMagnitude, afDuration, afArea)` makes a copy with multipliers of your own.
+Copies last until the game is closed and are not in saves: ask again for each cast, and never keep
+one across a load. `Query("has", name)` answers "1" for these two functions and "" in older DLLs.

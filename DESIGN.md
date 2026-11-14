@@ -1240,4 +1240,11 @@ The add-ons (1.1.0) now use only those and the rest of the public API:
 - Recitations: added on its page from an unused .txt, typed text, or a carried book
   (TESDescription::GetDescription with tags and [..] stripped, saved as a .txt); bound to any
   spell or to the right-hand, left-hand or last voice-cast spell; automatic lending of
-  `autoShare` of the full effect. Both rewrite their JSON on every change (comments are lost).
+  `autoShare` of the full effect. Both rewrite their JSON on every change (comments are lost).## 42. 0.9.7: shaped copies for other mods' scripts
+
+Tiered Spheres' Prayer harms undead through a hidden spell its script casts at each of them, so a
+"magna" Prayer cost more and hit the same. `ShapedLike(akCast, akOther)` (Papyrus, VoiceCastingApi)
+gives akOther as a copy with the multipliers akCast was shaped with, found by the copy's form id
+(`g_shapes` in listen.cpp); `ShapedCopy` takes multipliers directly. The copy cache moved to file
+scope behind a lock, since these are asked from Papyrus threads. `Query("has", "ShapedLike")` is
+"1" here and "" in older DLLs, so a script can test before calling. Not yet seen in game.

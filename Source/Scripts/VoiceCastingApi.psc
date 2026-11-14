@@ -141,6 +141,20 @@ String Function GetIncantation(Spell akSpell) Global Native
 ; meaning is the root plus the spell's tag syllables. akSpell None gives the alphabet only.
 String Function GetIncantationRules(Spell akSpell) Global Native
 
+; ---- metamagic for spells your scripts cast (added after 0.9.6) --------------------------------
+; A voice cast made stronger, longer or wider casts a copy of its spell with those numbers changed.
+; A script effect of that spell that casts a second spell (at each target, from a placed object,
+; later on a timer) can pass the same change on:
+;   Spell cast = PO3_SKSEFunctions.GetActiveEffectSpell(self) as Spell   ; the spell this effect came from
+;   Spell shot = VoiceCastingApi.ShapedLike(cast, MyShot)
+; ShapedLike gives akOther with the multipliers akCast was cast with, or akOther itself when akCast
+; was a plain cast. The copy lasts until the game is closed and is not in saves: ask again each time,
+; and never store it across a load. Test first with Query("has", "ShapedLike") == "1" (an older
+; DLL answers ""), after checking SKSE.GetPluginVersion("VoiceCasting") > 0.
+Spell Function ShapedLike(Spell akCast, Spell akOther) Global Native
+; a copy of akSpell with these multipliers (1.0: unchanged); akSpell itself when none changes anything
+Spell Function ShapedCopy(Spell akSpell, Float afMagnitude = 1.0, Float afDuration = 1.0, Float afArea = 1.0) Global Native
+
 ; Gives a spell your incantation instead of its own, until the game is closed (set it again on
 ; each load). It must start with the spell's root, use only the alphabet's syllables, have 3 to 8
 ; of them and not sound like any other spell's (z counts as s). Returns "" when it was set, else
