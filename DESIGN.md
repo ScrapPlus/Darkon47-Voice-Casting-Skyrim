@@ -1248,3 +1248,57 @@ gives akOther as a copy with the multipliers akCast was shaped with, found by th
 (`g_shapes` in listen.cpp); `ShapedCopy` takes multipliers directly. The copy cache moved to file
 scope behind a lock, since these are asked from Papyrus threads. `Query("has", "ShapedLike")` is
 "1" here and "" in older DLLs, so a script can test before calling. Not yet seen in game.
+
+## 43. 0.10.0: feedback from the first Nexus week
+
+**Not listening while paused.** `hearing::should_pause` (listen.cpp, every 50 ms on the tick
+thread) closes the microphone while `UI::GameIsPaused()` (menus, the console) or while another
+process owns the foreground window (Discord), and opens it again after; cast mode itself is
+untouched. Both can be turned back on (MCM Listening; MCM Helper bools pushed with
+`VoiceCastingNative.SetOption`). Bind mode's capture opens the microphone itself and isn't affected.
+
+**Shouts and powers.** `refresh_extras` (main thread; after each vocabulary sync, spell learned,
+unpause and setting change, skipped when a signature of shouts, unlocked words, powers and
+settings is unchanged) lists the player's shouts (base and race shout lists) and powers (added,
+base, race; Voice of the Arcane left out). A shout is listed once per strength: its words of
+power as `recog::Phrase::dragon` (each word's SAPI pronunciations from its spelling,
+`recog::dragon_prons`: Fus as foos, fuss or fahss; ei/ey as in day, Feim = "fame"), optionally its
+English words (TNAM) and name (both `Phrase::wait`: ordinary words never fire on a running
+guess). Words count only when unlocked (TESWordOfPower flag bit 0). Keys `shout:<key>#n`,
+`power:<key>`; `named()` turns a key into the spell to cast, its kind, level and recovery.
+`finish_cast`: no magicka or skill for either; a shout is refused while `GetVoiceRecoveryTime()`
+> 0 and sets `HighProcessData::voiceRecoveryTime` to the variation's recovery x
+ShoutRecoveryMult x the cast's cost multiplier; a greater power is refused when
+`IsInCastPowerList` and added with `AddCastPower`. No shout animation. Bound phrases work for
+both (MCM, Shouts and Powers page). test/shouttest.ps1 (Windows' voice): 13 of 14; the miss is
+"wuld nah kest" heard as the everyday "would not just" (the voice's own reading of "wuld"; "woold
+nah kest" works). Two romanised words are respelled for the voice ("yol" alone came out silent).
+
+**Incantation off, per spell** (`api::set_incantation_off`, kept in deregistered.json as
+`noIncantation`): `incant::publish` and `code_for` leave the code out, so it isn't listened for,
+shown or looked up, while the spell's name and the player's phrases still cast it. Grimoire menu:
+"Stop listening for its incantation"; such spells get their own group.
+
+**Metamagic before the cast.** recog already reported `Kind::kHint` (leading modifier words in a
+running guess); they now become the `modifiers` event. `Options::modifier_alone` (on while any
+`SetModifierHold` is held) lets a phrase be modifier words alone: kept in `g_pending` for the
+hold and prepended to the next cast's modifiers (`with_pending`). Metamagic shows both on the
+subtitle line by default ("MAGNA ..." while waiting), then the final words at the cast.
+
+**Linked casts.** 0.9.7 gave scripts `ShapedLike` (opt-in; Tiered Spheres' ts_meta uses it). For
+scripts that don't, a vfunc hook on ActorMagicCaster::CastSpellImmediate (index 1) shapes, for
+two seconds after a shaped voice cast, any spell from the same plugin that the player doesn't know
+and that the player's caster casts (Papyrus Spell.Cast). Copies have no file, so a ShapedLike copy
+is never shaped twice. MCM "Strengthen the spells a spell casts" (bLinkedCasts). Not yet seen in
+game; Spell.Cast going through this vfunc is assumed.
+
+**Add-ons never write their shipped JSON.** In-game changes are serialised into the SKSE co-save
+(record EDIT, beside LRND) and restored on load; a save without one, or a new game, uses the
+shipped file plus every .json dropped into the add-on's folder (other mods' entries). "Back to the
+mod's settings" on each page. `vcsub::Access` gained learnFromPerk (taught for good while a perk
+is held), usableWhileCarried / usableWhileWorn / usableWithPerk (usable only while held).
+
+**MCM.** Every option renamed to say what it does; the "Spells" page (shown blank and in lower
+case for one player, cause unknown) is now "Spell Casting"; "General" became "Listening"; a
+"Check the microphone and recogniser" button shows the engine, microphone, state, phrase count
+and last thing heard (`hearing::status`).

@@ -25,8 +25,13 @@ int wmain(int argc, wchar_t** argv)
 		if (a == std::string::npos || b == std::string::npos) {
 			continue;
 		}
-		const auto kind = line.substr(b + 1);  // 0 words, 1 incantation, 2 bound chant (always listed)
-		phrases.push_back({ line.substr(0, a), line.substr(a + 1, b - a - 1), kind != "0", kind == "2" });
+		// 0 words, 1 incantation, 2 bound chant (always listed), 3 dragon words (a shout), 4 words
+		// that never fire early (a power's name, a shout's English words)
+		const auto kind = line.substr(b + 1);
+		recog::Phrase phrase{ line.substr(0, a), line.substr(a + 1, b - a - 1), kind == "1" || kind == "2", kind == "2" };
+		phrase.dragon = kind == "3";
+		phrase.wait = kind == "4";
+		phrases.push_back(phrase);
 	}
 	recog::Options options;
 	if (argc > 3) {
@@ -61,6 +66,8 @@ int wmain(int argc, wchar_t** argv)
 			options.fuzzy_margin = static_cast<float>(_wtof(argv[++i]));
 		} else if (arg == L"--tolerance" && i + 1 < argc) {
 			options.fuzzy_tolerance = static_cast<float>(_wtof(argv[++i]));
+		} else if (arg == L"--alone") {
+			options.modifier_alone = true;  // modifier words said by themselves (SetModifierHold)
 		} else if (arg == L"--wait") {
 			options.wait_for_end = true;  // as when a mod holds SetWaitForPhraseEnd, or a passage is being read
 		} else if (arg == L"--recitation" && i + 1 < argc) {
@@ -100,7 +107,7 @@ int wmain(int argc, wchar_t** argv)
 			for (const int c : h.chunks) {
 				recited += " " + std::to_string(c);
 			}
-			std::printf("HEARD %s|%s|%s|%.2f|%.0f|%.0f|%s|%s\n", kind, h.key.c_str(), h.text.c_str(), h.confidence, h.audio_ms, h.lag_ms, mods.c_str(), recited.c_str());
+			std::printf("HEARD %s|%s|%s|%.2f|%.0f|%.0f|%s|%s%s\n", kind, h.key.c_str(), h.text.c_str(), h.confidence, h.audio_ms, h.lag_ms, mods.c_str(), recited.c_str(), h.modifiers_only ? "|alone" : "");
 		},
 		[](const std::string& s) { std::fprintf(stderr, "%s\n", s.c_str()); },
 		argv[2]);

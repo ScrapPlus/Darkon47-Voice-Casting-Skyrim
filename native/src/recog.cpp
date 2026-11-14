@@ -901,23 +901,25 @@ namespace recog
 	std::vector<std::string> dragon_prons(const std::string& a_word)
 	{
 		// The dragon language as the games romanise it: doubled vowels are long, "ah" is the a of
-		// father, "ei" the i of mine, "ey" the a of day, "au" the ow of now, "ir" and "ur" as in fear
-		// and fur. Single i, o and u are said both ways by players (Fus as "foos" or "fuss"), so each
-		// gives two pronunciations; the engine takes whichever the player says.
+		// father, "ei" and "ey" the a of day (Feim is "fame"), "au" the ow of now, "ir" and "ur" as
+		// in fear and fur. Single i, o and u are said several ways by players (Fus as "foos" or
+		// "fuss", Wuld as "would" or "wooled"), so each gives each of them; the engine takes
+		// whichever the player says. (test/shouttest.ps1)
 		struct Sound
 		{
 			std::string_view letters;
 			std::string_view first;
-			std::string_view second;  // "" when there is only one way
+			std::string_view second = {};  // "" when there is only one way
+			std::string_view third = {};
 		};
 		static constexpr Sound kSounds[] = {
-			{ "aa", "aa", "" }, { "ah", "aa", "" }, { "ae", "ay", "eh" }, { "ei", "ay", "" }, { "ey", "ey", "" }, { "ii", "iy", "" },
-			{ "oo", "uw", "" }, { "uu", "uw", "" }, { "au", "aw", "" }, { "ir", "ih r", "iy r" }, { "ur", "er", "uh r" },
-			{ "sh", "sh", "" }, { "th", "th", "" }, { "ch", "ch", "" }, { "zh", "zh", "" }, { "kh", "k", "" },
-			{ "a", "aa", "" }, { "e", "eh", "" }, { "i", "ih", "iy" }, { "o", "ow", "ao" }, { "u", "uw", "ah" },
-			{ "b", "b", "" }, { "d", "d", "" }, { "f", "f", "" }, { "g", "g", "" }, { "h", "h", "" }, { "k", "k", "" }, { "l", "l", "" },
-			{ "m", "m", "" }, { "n", "n", "" }, { "p", "p", "" }, { "r", "r", "" }, { "s", "s", "" }, { "t", "t", "" }, { "v", "v", "" },
-			{ "w", "w", "" }, { "y", "y", "" }, { "z", "z", "" }, { "j", "jh", "" }, { "q", "k", "" }, { "c", "k", "" }, { "x", "k s", "" },
+			{ "aa", "aa" }, { "ah", "aa" }, { "ae", "ay", "eh" }, { "ei", "ey", "ay" }, { "ey", "ey" }, { "ii", "iy" },
+			{ "oo", "uw" }, { "uu", "uw" }, { "au", "aw" }, { "ir", "ih r", "iy r" }, { "ur", "er", "uh r" },
+			{ "sh", "sh" }, { "th", "th" }, { "ch", "ch" }, { "zh", "zh" }, { "kh", "k" },
+			{ "a", "aa" }, { "e", "eh" }, { "i", "ih", "iy" }, { "o", "ow", "ao" }, { "u", "uw", "uh", "ah" },
+			{ "b", "b" }, { "d", "d" }, { "f", "f" }, { "g", "g" }, { "h", "h" }, { "k", "k" }, { "l", "l" },
+			{ "m", "m" }, { "n", "n" }, { "p", "p" }, { "r", "r" }, { "s", "s" }, { "t", "t" }, { "v", "v" },
+			{ "w", "w" }, { "y", "y" }, { "z", "z" }, { "j", "jh" }, { "q", "k" }, { "c", "k" }, { "x", "k s" },
 		};
 		std::string word;
 		for (const unsigned char raw : a_word) {
@@ -946,8 +948,8 @@ namespace recog
 			at += found->letters.size();
 			std::vector<std::string> next;
 			for (const auto& soFar : out) {
-				for (const auto phones : { found->first, found->second }) {
-					if (!phones.empty() && next.size() < 4) {
+				for (const auto phones : { found->first, found->second, found->third }) {
+					if (!phones.empty() && next.size() < 6) {
 						next.push_back(soFar + (soFar.empty() ? "" : " ") + std::string(phones));
 					}
 				}

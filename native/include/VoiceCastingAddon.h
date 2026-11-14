@@ -167,12 +167,34 @@ namespace vcsub
 	// ---- what this character has learned: ids, kept in the save's SKSE co-save ----
 	inline std::set<std::string> learned;
 
+	// ---- this character's own settings: what the player changed in the MCM, kept in the save ----
+	// The add-on's shipped JSON is never written: it is the starting point for every character. A
+	// change made in game is kept with the save that made it (one per character, and per save), and
+	// "reset" goes back to the shipped file. editsToSave returns the settings as JSON text ("" when
+	// nothing was changed); editsLoaded gets that text back after a load ("" for a save without
+	// any, or a new game: use the shipped settings).
+	inline std::function<std::string()>                   editsToSave;
+	inline std::function<void(const std::string&)> editsLoaded;
+
 	namespace detail
 	{
 		inline constexpr std::uint32_t kRecord = 'LRND';
+		inline constexpr std::uint32_t kEdits = 'EDIT';
+
+		inline void save_edits(SKSE::SerializationInterface* a_intfc)
+		{
+			const auto text = editsToSave ? editsToSave() : std::string{};
+			if (text.empty() || !a_intfc->OpenRecord(kEdits, 1)) {
+				return;
+			}
+			const auto length = static_cast<std::uint32_t>(text.size());
+			a_intfc->WriteRecordData(&length, sizeof(length));
+			a_intfc->WriteRecordData(text.data(), length);
+		}
 
 		inline void save(SKSE::SerializationInterface* a_intfc)
 		{
+			save_edits(a_intfc);
 			if (!a_intfc->OpenRecord(kRecord, 1)) {
 				return;
 			}
@@ -190,8 +212,16 @@ namespace vcsub
 		inline void load(SKSE::SerializationInterface* a_intfc)
 		{
 			learned.clear();
+			std::string   edits;
 			std::uint32_t type = 0, version = 0, length = 0;
 			while (a_intfc->GetNextRecordInfo(type, version, length)) {
+				if (type == kEdits) {
+					std::uint32_t size = 0;
+					a_intfc->ReadRecordData(&size, sizeof(size));
+					edits.assign(size < (16u << 20) ? size : 0, '\0');
+					a_intfc->ReadRecordData(edits.data(), static_cast<std::uint32_t>(edits.size()));
+					continue;
+				}
 				if (type != kRecord) {
 					continue;
 				}
@@ -205,6 +235,9 @@ namespace vcsub
 					learned.insert(std::move(id));
 				}
 			}
+			if (editsLoaded) {
+				editsLoaded(edits);
+			}
 			if (afterLoad) {
 				afterLoad();
 			}
@@ -213,6 +246,9 @@ namespace vcsub
 		inline void revert(SKSE::SerializationInterface*)
 		{
 			learned.clear();
+			if (editsLoaded) {
+				editsLoaded({});  // a new game, or before a load: the shipped settings
+			}
 		}
 	}
 
@@ -264,14 +300,56 @@ namespace vcsub
 		}
 	}
 
+	// Every other add-on's own entries, dropped in as files: each .json in a_folder holding
+	// { "<a_list>": [ ... ] }. Other mods add words and recitations this way, without editing the
+	// add-on's own file. Comments are allowed.
+	inline std::vector<nlohmann::json> dropped_in(const std::string& a_folder, const char* a_list)
+	{
+		std::vector<nlohmann::json> out;
+		std::error_code             ec;
+		std::vector<std::filesystem::path> files;
+		for (const auto& item : std::filesystem::directory_iterator(a_folder, ec)) {
+			if (item.path().extension() == ".json") {
+				files.push_back(item.path());
+			}
+		}
+		std::ranges::sort(files);  // the same order every time
+		for (const auto& path : files) {
+			try {
+				std::ifstream in(path);
+				const auto    doc = nlohmann::json::parse(in, nullptr, true, true);
+				for (const auto& item : doc.value(a_list, nlohmann::json::array())) {
+					out.push_back(item);
+				}
+				logs::info("{}: added from {}", a_list, path.filename().string());
+			} catch (const std::exception& e) {
+				logs::error("{} is not valid JSON: {}", path.string(), e.what());
+			}
+		}
+		return out;
+	}
+
 	// ---- who may use an entry, and when it applies itself ----
+	// Three ways to get an entry, any mix of them:
+	//   learned for good: the first time an item is gained (learnFrom) or a perk is held
+	//     (learnFromPerk), the character knows it from then on
+	//   usable while held: only while an item is carried (usableWhileCarried) or worn
+	//     (usableWhileWorn), or a perk is held (usableWithPerk)
+	//   automatic: applies to every voice cast by itself while an item is worn or carried or a perk
+	//     held (autoWhenWorn, autoWhenCarried, autoWithPerk)
+	// With none of the first two set, everyone can use it. needsPerk is a further requirement on
+	// top of all of them.
 	struct Access
 	{
-		std::vector<std::string> learnFrom;    // items that teach it; any here means it must be learned first
-		std::string              needsPerk;    // usable only with this perk
-		std::vector<std::string> autoWorn;     // applies to every voice cast while one of these is worn
-		std::vector<std::string> autoCarried;  // ... or carried
-		std::vector<std::string> autoPerk;     // ... or while the player has one of these perks
+		std::vector<std::string> learnFrom;      // items that teach it for good
+		std::vector<std::string> learnFromPerk;  // perks that teach it for good
+		std::vector<std::string> useCarried;     // usable while one of these is carried
+		std::vector<std::string> useWorn;        // ... or worn
+		std::vector<std::string> usePerk;        // ... or while one of these perks is held
+		std::string              needsPerk;      // usable only with this perk
+		std::vector<std::string> autoWorn;       // applies to every voice cast while one of these is worn
+		std::vector<std::string> autoCarried;    // ... or carried
+		std::vector<std::string> autoPerk;       // ... or while the player has one of these perks
 
 		void read(const nlohmann::json& a_item)
 		{
@@ -287,6 +365,10 @@ namespace vcsub
 				return out;
 			};
 			learnFrom = list("learnFrom");
+			learnFromPerk = list("learnFromPerk");
+			useCarried = list("usableWhileCarried");
+			useWorn = list("usableWhileWorn");
+			usePerk = list("usableWithPerk");
 			needsPerk = a_item.value("needsPerk", "");
 			autoWorn = list("autoWhenWorn");
 			autoCarried = list("autoWhenCarried");
@@ -296,6 +378,10 @@ namespace vcsub
 		void write(json& a_item) const
 		{
 			a_item["learnFrom"] = learnFrom;
+			a_item["learnFromPerk"] = learnFromPerk;
+			a_item["usableWhileCarried"] = useCarried;
+			a_item["usableWhileWorn"] = useWorn;
+			a_item["usableWithPerk"] = usePerk;
 			a_item["needsPerk"] = needsPerk;
 			a_item["autoWhenWorn"] = autoWorn;
 			a_item["autoWhenCarried"] = autoCarried;
@@ -308,10 +394,30 @@ namespace vcsub
 			return !key.empty() && std::ranges::any_of(learnFrom, [&](const std::string& k) { return _stricmp(k.c_str(), key.c_str()) == 0; });
 		}
 
-		// the character may use it: learned if it has teachers, and has the perk if it needs one
+		bool gated() const { return !learnFrom.empty() || !learnFromPerk.empty() || !useCarried.empty() || !useWorn.empty() || !usePerk.empty(); }
+
+		// a perk that teaches it is held now: learned for good (true when it was just learned)
+		bool learn_from_perks(const std::string& a_id) const
+		{
+			if (learned.contains(a_id) || std::ranges::none_of(learnFromPerk, [](const std::string& k) { return has_perk(k); })) {
+				return false;
+			}
+			learned.insert(a_id);
+			return true;
+		}
+
+		// usable now because of something held (not learned)
+		bool held() const
+		{
+			return has_item(useCarried, false) || has_item(useWorn, true) || std::ranges::any_of(usePerk, [](const std::string& k) { return has_perk(k); });
+		}
+
+		// the character may use it: known (learned for good, or something held lets them) when
+		// anything gates it, and with the perk when it needs one
 		bool available(const std::string& a_id) const
 		{
-			return (learnFrom.empty() || learned.contains(a_id)) && (needsPerk.empty() || has_perk(needsPerk));
+			learn_from_perks(a_id);
+			return (!gated() || learned.contains(a_id) || held()) && (needsPerk.empty() || has_perk(needsPerk));
 		}
 
 		// it applies to this cast by itself
@@ -321,6 +427,22 @@ namespace vcsub
 		}
 
 		bool any_automatic() const { return !autoWorn.empty() || !autoCarried.empty() || !autoPerk.empty(); }
+
+		// a short word for the settings page: how this character has it now
+		std::string state(const std::string& a_id) const
+		{
+			if (!needsPerk.empty() && !has_perk(needsPerk)) {
+				return "needs a perk";
+			}
+			if (any_automatic() && automatic()) {
+				return "automatic";
+			}
+			if (!gated()) {
+				return "";
+			}
+			learn_from_perks(a_id);
+			return learned.contains(a_id) ? "learned" : held() ? "while held" : "not known";
+		}
 	};
 
 	// the menu entries last offered, so a chosen index can be turned back into a form
@@ -364,17 +486,27 @@ namespace vcsub
 			}
 		};
 
-		option(a_page, "header", "", "Learning and automatic use");
-		if (!a_access.learnFrom.empty()) {
-			option(a_page, "text", "acc.known", "Known by this character", learned.contains(a_id) ? "Yes" : "No", "",
-				"It must be learned from one of the items below before it does anything. Select to learn or forget it by hand.");
+		option(a_page, "header", "", "Who can use it");
+		if (a_access.gated()) {
+			option(a_page, "text", "acc.known", "Learned by this character", learned.contains(a_id) ? "Yes" : "No", "",
+				"With anything below set, a character needs to have learned it, or to hold what lets them use it. Select to learn or forget it by hand.");
 		}
-		option(a_page, "menu", "acc.teach", "Taught by an item I carry", "(choose)", carriedExtra,
-			"Pick an item you carry: gaining that item teaches this " + a_what + ", once per character. With any teacher set, it does nothing until learned.");
-		listed(a_access.learnFrom, "acc.unteach.", "   taught by");
+		option(a_page, "menu", "acc.teach", "Learned for good from an item", "(choose)", carriedExtra,
+			"Pick an item you carry: the first time a character gets that item, they learn this " + a_what + " for good. Once any such item, perk or held item is set, characters without it can't use it.");
+		listed(a_access.learnFrom, "acc.unteach.", "   learned from");
+		option(a_page, "menu", "acc.teachperk", "Learned for good from a perk", "(choose)", perkExtra,
+			"A character who takes this perk learns this " + a_what + " for good, even if the perk is later removed.");
+		listed(a_access.learnFromPerk, "acc.unteachperk.", "   learned from the perk");
+		option(a_page, "menu", "acc.usecarry", "Usable while carrying", "(choose)", carriedExtra, "Usable only while this item is in your inventory (unless learned for good).");
+		listed(a_access.useCarried, "acc.unusecarry.", "   while carrying");
+		option(a_page, "menu", "acc.useworn", "Usable while wearing", "(choose)", wornExtra, "Usable only while this is worn (unless learned for good).");
+		listed(a_access.useWorn, "acc.unuseworn.", "   while wearing");
+		option(a_page, "menu", "acc.useperk", "Usable while I have the perk", "(choose)", perkExtra, "Usable only while you have this perk (unless learned for good).");
+		listed(a_access.usePerk, "acc.unuseperk.", "   with the perk");
 		const auto bar = perkExtra.find('|');
 		option(a_page, "menu", "acc.perk", "Needs the perk", a_access.needsPerk.empty() ? "(none)" : name_of_key(a_access.needsPerk), "(none)" + (bar == std::string::npos ? std::string{} : perkExtra.substr(bar)),
 			"Only a character with this perk can use it. The list is the perks you have now.");
+		option(a_page, "header", "", "Applies by itself");
 		option(a_page, "menu", "acc.worn", "Automatic while I wear", "(choose)", wornExtra, "Pick something you are wearing: while it is worn, this " + a_what + " applies to every voice cast by itself.");
 		listed(a_access.autoWorn, "acc.unworn.", "   while wearing");
 		option(a_page, "menu", "acc.carry", "Automatic while I carry", "(choose)", carriedExtra, "Pick something you carry: while it is in your inventory, this " + a_what + " applies to every voice cast by itself.");
@@ -407,6 +539,22 @@ namespace vcsub
 			}
 		} else if (a_option == "acc.teach") {
 			add(a_access.learnFrom, menuCarried);
+		} else if (a_option == "acc.teachperk") {
+			add(a_access.learnFromPerk, menuPerks);
+		} else if (a_option == "acc.usecarry") {
+			add(a_access.useCarried, menuCarried);
+		} else if (a_option == "acc.useworn") {
+			add(a_access.useWorn, menuWorn);
+		} else if (a_option == "acc.useperk") {
+			add(a_access.usePerk, menuPerks);
+		} else if (a_option.starts_with("acc.unteachperk.")) {
+			remove(a_access.learnFromPerk, "acc.unteachperk.");
+		} else if (a_option.starts_with("acc.unusecarry.")) {
+			remove(a_access.useCarried, "acc.unusecarry.");
+		} else if (a_option.starts_with("acc.unuseworn.")) {
+			remove(a_access.useWorn, "acc.unuseworn.");
+		} else if (a_option.starts_with("acc.unuseperk.")) {
+			remove(a_access.usePerk, "acc.unuseperk.");
 		} else if (a_option == "acc.perk") {
 			a_access.needsPerk = index >= 1 && index <= menuPerks.size() ? menuPerks[index - 1] : std::string{};
 		} else if (a_option == "acc.worn") {

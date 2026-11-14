@@ -110,7 +110,11 @@ cancel stops later hooks.
 
 | Value | Type | Meaning |
 |---|---|---|
-| **`spell`** | Form | the spell to cast: any castable spell (not a power or ability) |
+| **`spell`** | Form | the spell to cast: any castable spell (not a power or ability). For a shout, the shout's spell at the strength said |
+| `kind` | S | "spell", "power", "lesser power" or "shout" (0.10.0). Shouts and powers cost no magicka and give no skill |
+| `name` | S | what was cast, as the player knows it: "Unrelenting Force (Fus Ro Dah)" |
+| `shout`, `shoutLevel` | Form, I | the shout and how many words were said (1 to 3); none and 0 for spells |
+| `recovery` | F | a shout's cooldown in seconds before the player's shout-recovery bonuses; settable |
 | **`target`** | Form | an object reference to aim at. None: the crosshair's actor, as usual |
 | **`magnitude`** | F | scales the magnitude of each of the spell's effects (damage, healing, armour). No upper limit |
 | **`duration`** | F | scales the duration of each of the spell's effects. Not for concentration spells, whose effects last as long as the burst |
@@ -204,7 +208,16 @@ your hook decides again; nothing is written to the incantation files.
 
 ### `listening`: the microphone opened or closed
 
-`on` (I). This follows cast mode with the built-in recogniser.
+`on` (I). This follows cast mode with the built-in recogniser. While the game is paused or behind
+another window the microphone is set aside without this event (0.10.0).
+
+### `modifiers` (0.10.0): modifier words heard before their cast
+
+`modifiers` (S, ids "a,b"), `heard` (S), `pending` (I). Sent while a phrase that starts with
+modifier words is still being said ("magna ka..." gives `magna` before the incantation is done),
+and, with `pending` 1, when the words were said by themselves and are kept for the next cast
+(see `SetModifierHold`). For showing them before the spell goes off; the cast's `precast` still
+carries them in `modifiers`. Papyrus: `VoiceCasting_Modifiers`, strArg the ids, numArg `pending`.
 
 ## Words: modifiers, commands, recitations
 
@@ -218,6 +231,10 @@ accident: "magna", "vasta", "the heart beats".
 `RegisterModifier(id, words)`: said in the same breath before or after any incantation or spell
 name, as many as the player likes ("tria magna ka zuka"). The cast's `modifiers` value lists
 their ids, and your `precast` hook decides what they do.
+
+`SetModifierHold(owner, seconds)` (0.10.0) lets the words be said by themselves as well: "magna",
+a pause, then the spell. They are kept that long and go with the next voice cast, ahead of any
+said with it. The longest hold any owner asks for is used; 0 gives yours up.
 
 A voice cast fires the moment its last syllable is recognised. Words *before* the incantation
 always count. Words *after* it come too late unless someone holds
@@ -505,3 +522,20 @@ endif
 `ShapedCopy(akSpell, afMagnitude, afDuration, afArea)` makes a copy with multipliers of your own.
 Copies last until the game is closed and are not in saves: ask again for each cast, and never keep
 one across a load. `Query("has", name)` answers "1" for these two functions and "" in older DLLs.
+
+## Shouts, powers, keys (0.10.0)
+
+Shouts and powers answer the voice too (MCM, Shouts and Powers). Their keys, wherever a key
+appears (`requestedKey`, Papyrus events, bound phrases): `power:Plugin.esp|0x012FCD` for a power,
+and `shout:Plugin.esp|0x013E07#2` for a shout at two words (no `#`: the strongest the player has
+unlocked). A shout's words count only once unlocked with a dragon soul. A voiced shout waits for
+and starts the Voice cooldown, and a greater power is once a day, unless the player turns that
+off. `VoiceCastingNative.ShoutsAndPowers()` lists the player's, with what each answers to.
+
+## For add-on authors: never write your shipped file (0.10.0)
+
+Both add-ons now keep a character's in-game changes in the save (the SKSE co-save, through
+`vcsub::editsToSave` / `editsLoaded` in VoiceCastingAddon.h), never in their JSON. Other mods add
+entries by dropping a .json into the add-on's folder (`vcsub::dropped_in`). Do the same in your
+own add-on: a player should never need to edit a file, and an update should never lose their
+changes.

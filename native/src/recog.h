@@ -157,8 +157,8 @@ namespace recog
 	// SAPI phones for one CV syllable or word ("dobi" -> "d ow b iy"); "" if it is not plain CV.
 	std::string cv_pronunciation(const std::string& a_word);
 
-	// SAPI phones for a word of the dragon language, from its spelling: "fus" -> "f uw s" and
-	// "f ah s"; "dah" -> "d aa". Up to four ways to say it (the romanisation leaves some vowels
+	// SAPI phones for a word of the dragon language, from its spelling: "fus" -> "f uw s", "f uh s"
+	// and "f ah s"; "dah" -> "d aa". Up to six ways to say it (the romanisation leaves some vowels
 	// open); none when the word holds something other than letters (it is left to the dictionary).
 	std::vector<std::string> dragon_prons(const std::string& a_word);
 
