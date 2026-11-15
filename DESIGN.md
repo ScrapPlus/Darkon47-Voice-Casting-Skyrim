@@ -1302,3 +1302,20 @@ is held), usableWhileCarried / usableWhileWorn / usableWithPerk (usable only whi
 case for one player, cause unknown) is now "Spell Casting"; "General" became "Listening"; a
 "Check the microphone and recogniser" button shows the engine, microphone, state, phrase count
 and last thing heard (`hearing::status`).
+
+## 44. 0.10.1: switching shouts and powers off, and one-word shouts
+
+**Groups.** "Shouts by voice (all of them)" and "Powers by voice (all of them)" now also silence
+the player's own bound phrases for shouts and powers (`publish` drops `shout:`/`power:` keys
+while the group is off), so off means never by voice.
+
+**One at a time.** Each row of the Shouts and Powers list has "Turn it off (never by voice)" /
+"Turn it back on". It is the Grimoire's deregistration under the player's name, by key
+(`api::set_player_off`, native `SetVoiceOff`), kept in deregistered.json for all characters.
+`ShoutsAndPowers` lines gained a state field: `key|name|kind|on/off|phrases`.
+
+**One-word shouts.** A shout's first word alone ("tiid") fired from the engine's running guess,
+and short words are easily forced onto by noise: it was being cast when nothing was said. Now a
+one-word shout waits for the finished recognition (`Phrase::wait`), and any shout or power heard
+as one word needs the command certainty (default 0.80, the slider renamed "Minimum certainty
+for short commands") instead of the cast certainty.

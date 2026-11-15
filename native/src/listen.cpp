@@ -1169,8 +1169,12 @@ namespace hearing
 				SKSE::GetTaskInterface()->AddTask([str, conf = a_heard.confidence] { send("VoiceCasting_Captured", str, conf); });
 				return;
 			}
+			// a shout or power said in one word ("tiid", "clairvoyance") needs the higher command certainty:
+			// noise and half-heard speech are forced onto short phrases
+			const bool  oneWord = a_heard.text.find(' ') == std::string::npos && (a_heard.key.starts_with("shout:") || a_heard.key.starts_with("power:"));
+			const float needed = oneWord ? (std::max)(g_minConfidence.load(), g_commandConfidence.load()) : g_minConfidence.load();
 			if (a_heard.kind != recog::Kind::kAfterEarly && !a_heard.text.empty()) {
-				const bool unsure = a_heard.kind == recog::Kind::kFinal && !a_heard.key.empty() && a_heard.confidence < g_minConfidence;
+				const bool unsure = a_heard.kind == recog::Kind::kFinal && !a_heard.key.empty() && a_heard.confidence < needed;
 				SKSE::GetTaskInterface()->AddTask([key = a_heard.key, text = a_heard.text, conf = a_heard.confidence, unsure] {
 					show_heard(key, text, conf, unsure);
 				});
@@ -1178,7 +1182,10 @@ namespace hearing
 			if (a_heard.kind == recog::Kind::kAfterEarly || a_heard.key.empty()) {
 				return;  // already cast, or ordinary speech (the grammar's decoy)
 			}
-			if (a_heard.kind == recog::Kind::kFinal && a_heard.confidence < g_minConfidence) {
+			if (a_heard.kind == recog::Kind::kFinal && a_heard.confidence < needed) {
+				if (oneWord) {
+					logs::info("{}: one word at {:.2f}, under the command certainty {:.2f}; ignored", a_heard.key, a_heard.confidence, needed);
+				}
 				SKSE::GetTaskInterface()->AddTask([str = a_heard.key + "|" + a_heard.text, conf = a_heard.confidence] {
 					send("VoiceCasting_Heard", str, conf);
 				});
@@ -1370,6 +1377,10 @@ namespace hearing
 				std::scoped_lock lock(g_phraseLock);
 				for (const auto* list : { &g_spellPhrases, &g_boundPhrases, &g_extraPhrases }) {
 					for (const auto& phrase : *list) {
+						// shouts and powers switched off as a group take the player's phrases for them too
+						if ((!g_set.shouts && phrase.key.starts_with("shout:")) || (!g_set.powers && phrase.key.starts_with("power:"))) {
+							continue;
+						}
 						if (api::is_registered(incant::lower(phrase.key))) {
 							phrases.push_back(phrase);
 						}
@@ -1578,7 +1589,9 @@ namespace hearing
 						if (g_set.dragonWords) {
 							// "fus" alone may be the start of "fus ro": the recogniser lets a running guess
 							// through only for the longest, so every strength is heard as said
-							phrases.push_back({ levelKey, dragon, false, false, true });
+							// one word ("tiid") is short enough for noise to be forced onto it: it waits
+							// for the finished result, and its certainty must reach the command bar
+							phrases.push_back({ levelKey, dragon, false, false, true, level == 1 });
 							said += (said.empty() ? "" : "; ") + dragon;
 						}
 						if (g_set.englishWords && !english.empty()) {
@@ -1592,7 +1605,7 @@ namespace hearing
 						said += (said.empty() ? "" : "; ") + std::string(shout->GetName());
 					}
 				}
-				lines.push_back(std::format("shout:{}|{}|shout|{}", key, shout->GetName() ? shout->GetName() : "", said));
+				lines.push_back(std::format("shout:{}|{}|shout|{}|{}", key, shout->GetName() ? shout->GetName() : "", api::player_off(incant::lower("shout:" + key)) ? "off" : "on", said));
 			}
 			for (auto* power : powers) {
 				const auto key = form_key(power);
@@ -1605,7 +1618,7 @@ namespace hearing
 					said = power->GetName();
 				}
 				const bool lesser = power->GetSpellType() == RE::MagicSystem::SpellType::kLesserPower;
-				lines.push_back(std::format("power:{}|{}|{}|{}", key, power->GetName(), lesser ? "lesser power" : "power", said));
+				lines.push_back(std::format("power:{}|{}|{}|{}|{}", key, power->GetName(), lesser ? "lesser power" : "power", api::player_off(incant::lower("power:" + key)) ? "off" : "on", said));
 			}
 			{
 				std::scoped_lock lock(g_phraseLock);
@@ -1673,7 +1686,10 @@ namespace hearing
 		}
 		if (flag->exchange(on) != on) {
 			logs::info("setting {} = {}", a_name, on);
-			SKSE::GetTaskInterface()->AddTask([] { refresh_extras(false); });
+			const bool group = flag == &g_set.shouts || flag == &g_set.powers;
+			SKSE::GetTaskInterface()->AddTask([group] {
+				refresh_extras(group);  // a group's bound phrases follow it (publish)
+			});
 		}
 	}
 
@@ -1702,6 +1718,10 @@ namespace hearing
 	void refresh_phrases()
 	{
 		publish();
+		// shouts and powers too: one switched off or on changes their phrases (refresh_extras sees it)
+		if (auto* tasks = SKSE::GetTaskInterface()) {
+			tasks->AddTask([] { refresh_extras(false); });
+		}
 	}
 
 	void set_vocabulary(const std::vector<std::string>& a_keys, const std::vector<std::string>& a_codes, const std::vector<std::string>& a_names)

@@ -161,6 +161,10 @@ namespace api
 	// A spell whose generated incantation the player switched off (the Grimoire): it keeps its name
 	// and the player's own phrases, but its incantation is not listened for, shown or looked up.
 	// Kept with the deregistrations (all characters).
+	// a shout or power ("shout:Skyrim.esm|0x013e07", "power:...") the player switched off on the
+	// Shouts and Powers page; kept with the Grimoire's choices (all characters)
+	bool player_off(const std::string& a_key);
+	bool set_player_off(const std::string& a_key, bool a_off);
 	bool incantation_off(const std::string& a_key);
 	bool incantation_off(const RE::SpellItem* a_spell);
 	bool set_incantation_off(RE::SpellItem* a_spell, bool a_off);

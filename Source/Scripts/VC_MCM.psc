@@ -781,6 +781,7 @@ String[] sKeys    ; "shout:Skyrim.esm|0x013E07", "power:..."
 String[] sNames
 String[] sKinds   ; "shout", "power", "lesser power"
 String[] sSaid    ; what Voice Casting listens for, "; " between phrases ("" when off)
+Bool[] sOff       ; switched off by the player (this row only)
 
 Function BuildShoutsAndPowers()
     SetCursorFillMode(TOP_TO_BOTTOM)
@@ -795,8 +796,9 @@ Function BuildShoutsAndPowers()
     sNames = PapyrusUtil.StringArray(n)
     sKinds = PapyrusUtil.StringArray(n)
     sSaid = PapyrusUtil.StringArray(n)
+    sOff = PapyrusUtil.BoolArray(n)
     String[] bindKeys = VC_Core.Get().BindKeys()
-    AddHeaderOption("Yours (select one to bind words)")
+    AddHeaderOption("Yours (select one to bind or switch off)")
     If n == 0
         AddTextOption("No shouts or powers yet", "", OPTION_FLAG_DISABLED)
         Return
@@ -804,13 +806,14 @@ Function BuildShoutsAndPowers()
     Int i = 0
     While i < n && i < 60
         String[] parts = StringUtil.Split(lines[i], "|")
-        ; "shout:Plugin.esp|0x013E07|name|kind|phrases": the key holds a bar of its own
-        If parts.Length >= 4
+        ; "shout:Plugin.esp|0x013E07|name|kind|state|phrases": the key holds a bar of its own
+        If parts.Length >= 5
             sKeys[i] = parts[0] + "|" + parts[1]
             sNames[i] = parts[2]
             sKinds[i] = parts[3]
-            If parts.Length >= 5
-                sSaid[i] = parts[4]
+            sOff[i] = parts[4] == "off"
+            If parts.Length >= 6
+                sSaid[i] = parts[5]
             EndIf
         EndIf
         Int bound = 0
@@ -822,6 +825,9 @@ Function BuildShoutsAndPowers()
             b += 1
         EndWhile
         String value = sKinds[i]
+        If sOff[i]
+            value = "off"
+        EndIf
         If bound > 0
             value += "  +" + bound
         EndIf
@@ -848,7 +854,9 @@ EndFunction
 Function ExtraHighlight()
     Int i = ExtraIndex()
     String text = sNames[i] + " (" + sKinds[i] + ")"
-    If sSaid[i] != ""
+    If sOff[i]
+        text += ". Switched off: select it to turn it back on"
+    ElseIf sSaid[i] != ""
         text += ". Say: " + sSaid[i]
     Else
         text += ". Not listened for: turn it on in the settings on the left"
@@ -861,14 +869,20 @@ Function ExtraHighlight()
 EndFunction
 
 Function ExtraMenuOpen()
-    String[] options = new String[4]
+    Int i = ExtraIndex()
+    String[] options = new String[5]
     options[0] = "Bind words to it"
     options[1] = "Bind a chant to it"
     options[2] = "Remove my phrases for it"
-    options[3] = "Cancel"
+    If i >= 0 && sOff[i]
+        options[3] = "Turn it back on"
+    Else
+        options[3] = "Turn it off (never by voice)"
+    EndIf
+    options[4] = "Cancel"
     SetMenuDialogOptions(options)
-    SetMenuDialogStartIndex(3)
-    SetMenuDialogDefaultIndex(3)
+    SetMenuDialogStartIndex(4)
+    SetMenuDialogDefaultIndex(4)
 EndFunction
 
 Function ExtraMenuAccept(Int aiIndex)
@@ -884,6 +898,9 @@ Function ExtraMenuAccept(Int aiIndex)
     ElseIf aiIndex == 2
         Int removed = VC_Core.Get().RemoveBindings(sKeys[i])
         ShowMessage("Removed " + removed + " phrase(s) from " + sNames[i] + ".", false)
+        ForcePageReset()
+    ElseIf aiIndex == 3 && i >= 0
+        VoiceCastingNative.SetVoiceOff(sKeys[i], !sOff[i])
         ForcePageReset()
     EndIf
 EndFunction

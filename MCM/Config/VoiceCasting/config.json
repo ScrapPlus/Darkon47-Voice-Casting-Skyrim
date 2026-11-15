@@ -150,9 +150,9 @@
                 {
                     "position": 15,
                     "id": "fCommandCertainty:Recognizer",
-                    "text": "Minimum certainty for add-on commands",
+                    "text": "Minimum certainty for short commands",
                     "type": "slider",
-                    "help": "Add-ons can listen for command words of their own (a word that resumes a recitation, say). This is how sure the recogniser must be that it heard one. Raise it if commands fire when you didn't say them, lower it if yours are ignored. Default 0.80. Does nothing without such an add-on.",
+                    "help": "Short phrases are easily matched by mistake, so they need this certainty: a shout or power said in one word (\"tiid\", \"clairvoyance\"), and add-ons' command words (a word that resumes a recitation, say). Raise it if they fire when you didn't say them, lower it if yours are ignored. Default 0.80.",
                     "valueOptions": { "sourceType": "ModSettingFloat", "min": 0.3, "max": 0.98, "step": 0.01, "formatString": "{2}" },
                     "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "CommandCertaintyChanged", "params": ["{value}"] }
                 }
@@ -232,9 +232,9 @@
                 {
                     "position": 2,
                     "id": "bShouts:Shouts",
-                    "text": "Shout by voice",
+                    "text": "Shouts by voice (all of them)",
                     "type": "toggle",
-                    "help": "Shouts you know answer the voice, at the strength of the words you say: \"fus\", \"fus ro\" or \"fus ro dah\". Only words you have unlocked with a dragon soul count. There is no shout animation; the shout goes straight out.",
+                    "help": "Off: no shout is ever cast by voice, your own bound phrases for them included. On: shouts you know answer the voice, at the strength of the words you say: \"fus\", \"fus ro\" or \"fus ro dah\". Only words you have unlocked with a dragon soul count. Switch single shouts off in the list on the right. One word alone (\"tiid\") must be heard with the command certainty (Listening page).",
                     "valueOptions": { "sourceType": "ModSettingBool" },
                     "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "OptionsChanged" }
                 },
@@ -278,9 +278,9 @@
                 {
                     "position": 16,
                     "id": "bPowers:Powers",
-                    "text": "Use powers by saying their name",
+                    "text": "Powers by voice (all of them)",
                     "type": "toggle",
-                    "help": "Powers and lesser powers you have (racial powers, standing stones, Beast Form...) answer to their names. You can also bind your own words to one on this page.",
+                    "help": "Off: no power is ever used by voice, your own bound phrases for them included. On: powers and lesser powers you have (racial powers, standing stones, Beast Form...) answer to their names. Switch single powers off, or bind your own words to one, in the list on the right.",
                     "valueOptions": { "sourceType": "ModSettingBool" },
                     "action": { "type": "CallFunction", "form": "VoiceCasting.esp|810", "scriptName": "VC_MCM", "function": "OptionsChanged" }
                 },

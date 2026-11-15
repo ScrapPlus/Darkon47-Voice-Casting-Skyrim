@@ -149,6 +149,12 @@ namespace papyrus
 			return api::incantation_off(a_spell);
 		}
 
+		// one shout or power ("shout:Skyrim.esm|0x013E07") not listened for, its bound phrases included
+		bool SetVoiceOff(RE::StaticFunctionTag*, RE::BSFixedString a_key, bool a_off)
+		{
+			return api::set_player_off(a_key.c_str(), a_off);
+		}
+
 		// ---- the MCM's Add-ons page: pages other plugins registered (api::add_menu_page) ----
 		std::vector<api::MenuOptionData> g_menu;  // the page as last built (script thread, menu open)
 
@@ -471,6 +477,7 @@ namespace papyrus
 		a_vm->RegisterFunction("RecognizerStatus", kScript, RecognizerStatus);
 		a_vm->RegisterFunction("ShoutsAndPowers", kScript, ShoutsAndPowers);
 		a_vm->RegisterFunction("SetIncantationOff", kScript, SetIncantationOff);
+		a_vm->RegisterFunction("SetVoiceOff", kScript, SetVoiceOff);
 		a_vm->RegisterFunction("IsIncantationOff", kScript, IsIncantationOff);
 		a_vm->RegisterFunction("SetModifierHold", kApiScript, SetModifierHold);
 

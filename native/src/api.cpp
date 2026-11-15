@@ -539,6 +539,42 @@ namespace api
 		return true;
 	}
 
+	bool player_off(const std::string& a_key)
+	{
+		std::scoped_lock lock(g_lock);
+		const auto       it = g_deregistered.find(a_key);
+		return it != g_deregistered.end() && it->second.contains(kPlayer);
+	}
+
+	bool set_player_off(const std::string& a_key, bool a_off)
+	{
+		const auto key = incant::lower(a_key);
+		if (key.empty()) {
+			return false;
+		}
+		{
+			std::scoped_lock lock(g_lock);
+			if (a_off) {
+				if (!g_deregistered[key].insert(kPlayer).second) {
+					return true;  // already off
+				}
+			} else {
+				const auto it = g_deregistered.find(key);
+				if (it == g_deregistered.end() || !it->second.erase(kPlayer)) {
+					return true;  // already on
+				}
+				if (it->second.empty()) {
+					g_deregistered.erase(it);
+				}
+			}
+			save_player_deregistrations();
+		}
+		bump_epoch();
+		logs::info("api: {} {} by the player", key, a_off ? "switched off" : "switched on again");
+		hearing::refresh_phrases();
+		return true;
+	}
+
 	bool incantation_off(const std::string& a_key)
 	{
 		std::scoped_lock lock(g_lock);
