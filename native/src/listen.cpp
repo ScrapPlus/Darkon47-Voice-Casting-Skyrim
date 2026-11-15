@@ -1171,8 +1171,21 @@ namespace hearing
 			}
 			// a shout or power said in one word ("tiid", "clairvoyance") needs the higher command certainty:
 			// noise and half-heard speech are forced onto short phrases
-			const bool  oneWord = a_heard.text.find(' ') == std::string::npos && (a_heard.key.starts_with("shout:") || a_heard.key.starts_with("power:"));
+			const bool  oneWord = a_heard.text.find(' ') == std::string::npos && (a_heard.key == "stop" || a_heard.key.starts_with("shout:") || a_heard.key.starts_with("power:"));
 			const float needed = oneWord ? (std::max)(g_minConfidence.load(), g_commandConfidence.load()) : g_minConfidence.load();
+			// a short word under its bar is taken for room noise: logged, never shown or passed on (Papyrus
+			// would judge it by the lower cast certainty, and "heard stop" popups from noise are the
+			// complaint this answers)
+			if (a_heard.key == "stop" && !g_bursting && a_heard.kind != recog::Kind::kAfterEarly) {
+				// a stop word only ends a concentration spell (every channel is the DLL's burst):
+				// with none going, it is not shown or passed on
+				logs::info("stop \"{}\" ({:.2f}): nothing to stop; ignored", a_heard.text, a_heard.confidence);
+				return;
+			}
+			if (oneWord && a_heard.kind == recog::Kind::kFinal && a_heard.confidence < needed) {
+				logs::info("{} \"{}\": one word at {:.2f}, under the short-command certainty {:.2f}; taken for noise", a_heard.key, a_heard.text, a_heard.confidence, needed);
+				return;
+			}
 			if (a_heard.kind != recog::Kind::kAfterEarly && !a_heard.text.empty()) {
 				const bool unsure = a_heard.kind == recog::Kind::kFinal && !a_heard.key.empty() && a_heard.confidence < needed;
 				SKSE::GetTaskInterface()->AddTask([key = a_heard.key, text = a_heard.text, conf = a_heard.confidence, unsure] {
@@ -1183,9 +1196,6 @@ namespace hearing
 				return;  // already cast, or ordinary speech (the grammar's decoy)
 			}
 			if (a_heard.kind == recog::Kind::kFinal && a_heard.confidence < needed) {
-				if (oneWord) {
-					logs::info("{}: one word at {:.2f}, under the command certainty {:.2f}; ignored", a_heard.key, a_heard.confidence, needed);
-				}
 				SKSE::GetTaskInterface()->AddTask([str = a_heard.key + "|" + a_heard.text, conf = a_heard.confidence] {
 					send("VoiceCasting_Heard", str, conf);
 				});
@@ -1369,7 +1379,9 @@ namespace hearing
 		{
 			std::vector<recog::Phrase> phrases;
 			for (const auto* word : { "stop", "cease", "enough", "release" }) {
-				phrases.push_back({ "stop", word, false });
+				// one ordinary word: room noise is easily forced onto it, so it waits for the finished
+				// result and needs the command certainty (below, on_heard)
+				phrases.push_back({ "stop", word, false, false, false, true });
 			}
 			{
 				// a deregistered spell is not listened for at all: not its incantation, its name or

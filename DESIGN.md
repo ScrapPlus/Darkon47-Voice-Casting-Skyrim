@@ -1319,3 +1319,12 @@ and short words are easily forced onto by noise: it was being cast when nothing 
 one-word shout waits for the finished recognition (`Phrase::wait`), and any shout or power heard
 as one word needs the command certainty (default 0.80, the slider renamed "Minimum certainty
 for short commands") instead of the cast certainty.
+
+## 45. 0.10.2: stop words from room noise
+
+The stop words (stop, cease, enough, release) are single ordinary words, fired from the engine's
+running guess at full confidence, so room sound was heard as "stop". Now they wait for the
+finished recognition, need the short-command certainty, and are ignored when no concentration
+spell is going (`g_bursting`; with the DLL every channel is its burst). A one-word shout, power
+or stop under that certainty is taken for noise: logged only, never shown or sent to Papyrus
+(0.10.1 still sent it, and Papyrus judged it by the lower cast certainty, so 0.6-0.8 got through).
