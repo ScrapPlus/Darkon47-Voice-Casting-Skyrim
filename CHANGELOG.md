@@ -1,8 +1,5 @@
 # Voice Casting changelog: 0.8.5 to 0.10.2
 
-The add-ons (Voice Casting - Metamagic and Voice Casting - Recitations) are separate downloads.
-Their current version is 1.2.0.
-
 ## 0.10.2
 - **Room noise no longer counts as "stop".** The stop words (stop, cease, enough, release) wait
   until you have finished speaking, need the "Minimum certainty for short commands" level, and
@@ -28,15 +25,11 @@ Feedback from the first week on Nexus.
   ("force balance push") or the shout's name, and bind your own phrases. Shouts use your shout
   cooldown as shouting by hand does (can be turned off). There is no shout animation.
 - **Powers by voice.** Racial powers, standing stones, Beast Form and other powers and lesser
-  powers answer to their names. Greater powers are still once per day (can be
-  turned off).
+  powers answer to their names. Greater powers are still once per day (can be turned off).
 - **No listening while the game is paused** or while another window has focus (the console,
   menus, Discord). Both can be turned back on under Listening.
 - **Turn off just a spell's incantation.** In the Grimoire, "Stop listening for its incantation"
   keeps the spell's name and your own phrases working.
-- **Metamagic shows before the cast.** Words like "magna" appear on the subtitle line as you say
-  them, before the spell goes off. With Metamagic 1.2.0 you can also say the words on their own,
-  then the spell.
 - **Spells cast by other spells are strengthened too.** When a strengthened voice cast makes a
   script cast another spell from the same mod (Tiered Spheres' Prayer, for example), that spell
   gets the same boost. Setting: "Strengthen the spells a spell casts". Not yet confirmed in game.
@@ -44,11 +37,8 @@ Feedback from the first week on Nexus.
   "Spells" is now "Spell Casting" (it showed blank and in lower case for one player), and there is
   a new "Shouts and Powers" page. A new "Check the microphone and recogniser" button shows which
   engine and microphone are in use and the last thing heard.
-- **Add-on settings stay in your save.** The add-ons no longer rewrite their shipped files. Changes
-  made in game are kept per character, and "Back to the mod's settings" undoes them. Other mods can
-  add Metamagic words or recitations by dropping a .json into the add-on's folder.
-- Add-on words and recitations can now be learned from perks, or usable only while an item is
-  carried or worn or a perk is held.
+- Add-ons can show their words on screen as you say them, before the spell is cast, and can let
+  words be said on their own ahead of a spell.
 
 ## 0.9.7
 - Mods' scripts can ask for a spell strengthened like the voice cast that triggered it
@@ -57,21 +47,12 @@ Feedback from the first week on Nexus.
 ## 0.9.6
 - **Add-on settings pages.** Add-ons get their own pages under the new MCM "Add-ons" page.
 - Add-ons can show text in a notification or on the subtitle line.
-- Metamagic 1.1.0: shows the words you used (notification or subtitle, choice of font, colour and
-  size), and words can be added, edited and removed in game.
-- Recitations 1.1.0: add a recitation in game from a text file, typed text or a book you carry,
-  and bind it to any spell or to whatever spell is in your hand.
-- Add-on words and recitations can be taught by an item, or applied automatically while an item
-  is carried or worn or a perk is held.
 
 ## 0.9.5
 - Strengthened casts really are stronger. Magnitude and duration are now applied to a copy of the
-  spell. In 0.9.4, "magna" cost more but hit like a plain cast.
+  spell; before, a strengthened cast cost more but hit like a plain one.
 
 ## 0.9.4
-- **The two add-ons are released.** Metamagic adds Latin words (magna, longa, vasta, procul,
-  gemini, tria, parva, eterna, docta) that strengthen, lengthen, widen, extend, repeat or cheapen
-  a cast. Recitations lets you read a passage aloud to empower your next cast.
 - New "Minimum certainty for add-on commands" slider.
 - Add-ons can widen a spell's area and lengthen its projectile range.
 
@@ -80,18 +61,16 @@ Feedback from the first week on Nexus.
   functions and events. See docs/API.md.
 
 ## 0.9.2
-- Casts only wait for the end of a phrase while a passage is being read or a mod asks, so casting
-  stays instant otherwise.
-- Mods decide what happens to an unfinished reading (keep, pause, forget).
+- Casts only wait for the end of a phrase when a mod asks, so casting stays instant otherwise.
 
 ## 0.9.1
-- Recitations: passages of any length, heard in short chunks in any order, that charge the next
-  cast.
-- No upper limits on what add-ons can do to a cast.
+- Mods can register long passages to be read aloud, heard in short chunks in any order.
+- No upper limits on what mods can do to a cast.
 
 ## 0.9.0
 - **A modding interface.** Other mods can swap the spell being cast, change its cost, experience,
-  strength and duration, cancel it, set a spell's incantation, or take a spell out of voice casting.
+  strength and duration, cancel it, add words said around an incantation, set a spell's
+  incantation, or take a spell out of voice casting.
 - **Take a spell out of voice casting** from the Grimoire ("Not voice-cast"). This applies to all
   your characters.
 - Every voice cast now goes through the same path, so mods see casts from SkyrimNet too.
