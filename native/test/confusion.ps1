@@ -9,7 +9,7 @@ param(
     [string]$Consonants = 'bdfghklmnprstvwyz',
     [string]$Vowels = 'aeiou',
     [int]$Seed = 11,
-    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build\Release\recotest.exe'),
+    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build-e\Release\recotest.exe'),
     [string]$Work = (Join-Path $env:TEMP 'vcast-confusion')
 )
 $ErrorActionPreference = 'Continue'

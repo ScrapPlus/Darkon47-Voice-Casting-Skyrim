@@ -95,7 +95,8 @@ Bool Function ReleaseCast(Int aiCast) Global Native
 ;     "area" "range" (Float)   multipliers on area of effect and projectile range (experimental:
 ;                            area casts a widened copy that still counts as the original spell)
 ;     "costOverride" (Float) the magicka to charge whatever the spell costs; -1: none
-;     "count" (Int)          cast it this many times, each charged (100 at most)
+;     "count" (Int)          cast it this many times, each charged (100 at most), one after another
+;     "countInterval" (Float)   seconds between those casts (default 0.4; 0: all at once)
 ;     "burstSeconds" (Float) a concentration spell's burst length
 ;     "cancel" (Int 1) with "reason" (String)   don't cast; the player sees "<spell>: <reason>"
 ;     "handled" (Int 1)      you did the casting yourself: nothing is cast or charged, counts as a success

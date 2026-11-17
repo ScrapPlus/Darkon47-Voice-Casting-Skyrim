@@ -5,7 +5,7 @@
 #   .\bindtest.ps1 [-Known 50]
 param(
     [int]$Known = 50,
-    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build\Release\recotest.exe'),
+    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build-e\Release\recotest.exe'),
     [string]$Work = (Join-Path $env:TEMP 'vcast-bind')
 )
 $ErrorActionPreference = 'Continue'

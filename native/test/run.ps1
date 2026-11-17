@@ -13,7 +13,7 @@ param(
     [int]$Vocabulary = 250,
     [int]$Said = 40,
     [switch]$Listed,
-    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build\Release\recotest.exe'),
+    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build-e\Release\recotest.exe'),
     [string]$Work = (Join-Path $env:TEMP 'vcast-recotest')
 )
 $ErrorActionPreference = 'Continue'  # recotest logs to stderr

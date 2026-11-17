@@ -5,7 +5,7 @@
 #   .\recitetest.ps1 [-Listed]
 param(
     [switch]$Listed,
-    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build\Release\recotest.exe'),
+    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build-e\Release\recotest.exe'),
     [string]$Work = (Join-Path $env:TEMP 'vcast-recitetest')
 )
 $ErrorActionPreference = 'Continue'

@@ -123,7 +123,8 @@ cancel stops later hooks.
 | **`cost`** | F | multiplier on the magicka cost |
 | **`costOverride`** | F | the magicka to charge whatever the spell costs (per second for a burst). -1: none |
 | **`experience`** | F | multiplier on skill XP |
-| **`count`** | I | cast it this many times in one go, each charged. 100 at most |
+| **`count`** | I | cast it this many times, each charged, one after another (the first at once). 100 at most |
+| **`countInterval`** | F | seconds between those casts (0.10.3). Default 0.4; 0 casts them all at once |
 | **`burstSeconds`** | F | a concentration spell's burst length. Starts at the MCM's setting |
 | **`cancel`**, **`reason`** | I, S | don't cast. The player sees "Spell: reason" |
 | **`handled`** | I | 1: you did the casting yourself. Voice Casting casts and charges nothing, and reports a success |

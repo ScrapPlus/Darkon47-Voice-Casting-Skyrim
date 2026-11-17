@@ -3,7 +3,7 @@
 #
 #   .\shouttest.ps1
 param(
-    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build\Release\recotest.exe'),
+    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build-e\Release\recotest.exe'),
     [string]$Work = (Join-Path $env:TEMP 'vcast-shouttest')
 )
 $ErrorActionPreference = 'Continue'

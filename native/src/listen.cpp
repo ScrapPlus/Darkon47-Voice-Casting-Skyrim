@@ -458,6 +458,38 @@ namespace hearing
 			return {};
 		}
 
+		// The rest of a multi-cast ("count"), one every a_interval seconds on the main thread, each
+		// charged as the first was. Waits out a paused game (a menu) instead of casting into it; stops at
+		// the first that fails (out of magicka) or when the player is dead.
+		void repeat_later(RE::SpellItem* a_spell, Terms a_terms, int a_left, float a_interval)
+		{
+			const auto spellId = a_spell->GetFormID();
+			std::thread([spellId, a_terms, a_left, a_interval] {
+				auto stop = std::make_shared<std::atomic<bool>>(false);
+				for (int n = 1; n <= a_left && !*stop; ++n) {
+					std::this_thread::sleep_for(std::chrono::duration<float>(a_interval));
+					while (auto* ui = RE::UI::GetSingleton()) {
+						if (!ui->GameIsPaused()) {
+							break;
+						}
+						std::this_thread::sleep_for(100ms);
+					}
+					SKSE::GetTaskInterface()->AddTask([spellId, a_terms, n, a_left, stop] {
+						auto* player = RE::PlayerCharacter::GetSingleton();
+						auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(spellId);
+						if (*stop || !player || !spell || player->IsDead()) {
+							*stop = true;
+							return;
+						}
+						if (const auto failed = cast_as_player(player, spell, 1.0f, true, a_terms); !failed.empty()) {
+							logs::info("multi-cast {}: repeat {} of {} failed ({}); the rest dropped", spell->GetName(), n, a_left, failed);
+							*stop = true;
+						}
+					});
+				}
+			}).detach();
+		}
+
 		// Concentration spells are a burst. Cast like this (or with Papyrus' Spell.Cast) a concentration
 		// spell never ends on its own: the instant caster keeps its stream going, and 0.6.2's Papyrus
 		// channel recast it every half second, piling streams up until the game froze. So a burst is a
@@ -793,9 +825,17 @@ namespace hearing
 						terms.duration = 1.0f;  // a concentration effect lasts as long as its stream: the burst length
 						reason = start_channel(player, spell, terms, &spent, static_cast<float>(c.number("burstSeconds")));
 					} else {
-						// "count": the same cast several times over, each charged (100 at most in one go)
+						// "count": the same cast several times over, each charged (100 at most in one go). The
+						// first goes now; the rest follow one by one, "countInterval" seconds apart, so they
+						// read as separate casts instead of one stacked burst (0: all at once, as before 0.10.3)
 						const auto count = std::clamp(static_cast<int>(c.number("count", 1.0)), 1, 100);
+						auto       interval = static_cast<float>(c.number("countInterval", 0.4));
+						interval = std::isfinite(interval) ? std::clamp(interval, 0.0f, 5.0f) : 0.4f;
 						for (int i = 0; i < count; ++i) {
+							if (i > 0 && interval > 0.0f) {
+								repeat_later(spell, terms, count - 1, interval);
+								break;
+							}
 							float      one = 0.0f;
 							const auto failed = cast_as_player(player, spell, 1.0f, true, terms, &one);
 							if (!failed.empty()) {
@@ -888,6 +928,7 @@ namespace hearing
 			c.put_float("area", 1.0, true);
 			c.put_float("range", 1.0, true);
 			c.put_int("count", 1, true);
+			c.put_float("countInterval", 0.4, true);
 			c.put_float("burstSeconds", std::clamp(setting(0x809, 5.0f), 0.5f, 30.0f), true);
 			c.put_int("cancel", 0, true);
 			c.put_text("reason", "", true);

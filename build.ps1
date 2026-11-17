@@ -108,7 +108,7 @@ if ($PackageAddons) {
     # each add-on (a git submodule under submods\) at the version in its VERSION file:
     # its DLL from native\build.ps1 and its Data files (submods\<Name>\SKSE)
     $dist = Join-Path (Split-Path $root) "Dist"
-    $built = Join-Path $env:LOCALAPPDATA "vcast-build\Release"
+    $built = Join-Path $env:LOCALAPPDATA "vcast-build-e\Release"
     foreach ($name in "Metamagic", "Recitations") {
         $dir = "$root\submods\$name"
         if (-not (Test-Path "$dir\VERSION")) { Write-Host "$name is not checked out (git submodule update --init); skipped"; continue }

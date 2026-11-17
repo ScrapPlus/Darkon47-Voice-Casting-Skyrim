@@ -1,4 +1,11 @@
-# Voice Casting changelog: 0.8.5 to 0.10.2
+# Voice Casting changelog: 0.8.5 to 0.10.3
+
+## 0.10.3
+- **Multi-casts are staggered.** A spell cast several times over (Metamagic's "gemini", a
+  recitation set to cast more than once, or any mod's repeats) now goes off once at once, then
+  once every 0.4 seconds, instead of all in the same instant. Each is still charged. Repeats wait
+  while the game is paused, and stop if one fails (out of magicka).
+- For mods: the new `countInterval` value sets the gap in seconds (0: all at once, as before).
 
 ## 0.10.2
 - **Room noise no longer counts as "stop".** The stop words (stop, cease, enough, release) wait

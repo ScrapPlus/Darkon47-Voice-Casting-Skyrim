@@ -1,7 +1,7 @@
 # Offline check of what the two add-ons ship: Windows' voice says each Metamagic word with an
 # incantation, the Recitations commands, and reads both passages; recotest reports what it heard.
 param(
-    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build\Release\recotest.exe'),
+    [string]$Exe = (Join-Path $env:LOCALAPPDATA 'vcast-build-e\Release\recotest.exe'),
     [string]$Work = (Join-Path $env:TEMP 'vcast-submodtest'),
     [float]$CommandCertainty = 0.8
 )

@@ -1328,3 +1328,13 @@ finished recognition, need the short-command certainty, and are ignored when no 
 spell is going (`g_bursting`; with the DLL every channel is its burst). A one-word shout, power
 or stop under that certainty is taken for noise: logged only, never shown or sent to Papyrus
 (0.10.1 still sent it, and Papyrus judged it by the lower cast certainty, so 0.6-0.8 got through).
+
+## 46. 0.10.3: staggered multi-casts
+
+`count` cast every copy in one loop in the same frame, so "gemini" looked like one cast. Now the
+first is cast in `finish_cast` and `repeat_later` casts the rest from a detached thread, one main
+thread task every `countInterval` seconds (precast value, default 0.4, 0 to 5; 0 keeps the old
+loop). Each repeat is a full `cast_as_player` with the same Terms (charged, XP); it waits while
+`UI::GameIsPaused`, and the first failure or the player's death drops the rest. The context's
+`spent` covers only the first. The build moved with the workspace: native/build.ps1 defaults to
+E:\ClaudeCoding's CommonLib and vcpkg and the build folder %LOCALAPPDATA%\vcast-build-e.

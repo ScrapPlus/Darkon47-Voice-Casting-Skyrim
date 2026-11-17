@@ -84,6 +84,7 @@ namespace VoiceCastingAPI
 		inline constexpr const char* kArea = "area";                        // float multiplier (0.9.4)
 		inline constexpr const char* kRange = "range";                      // float multiplier (0.9.4)
 		inline constexpr const char* kCount = "count";                      // int: how many times to cast
+		inline constexpr const char* kCountInterval = "countInterval";      // float seconds between those casts, default 0.4 (0.10.3)
 		inline constexpr const char* kBurstSeconds = "burstSeconds";        // float
 		inline constexpr const char* kCancel = "cancel";                    // int 0/1
 		inline constexpr const char* kReason = "reason";                    // string

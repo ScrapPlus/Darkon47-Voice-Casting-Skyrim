@@ -1,14 +1,14 @@
 # Builds VoiceCasting.dll with CMake + vcpkg (VS 2022 Build Tools) and copies it to package\SKSE\Plugins.
 #
-#   CommonLibSSE-NG  C:\ClaudeCoding\extern\CommonLibSSE-NG at 13.1.0 (commit 12d61f3c), with submodules
-#   vcpkg            C:\ClaudeCoding\vcpkg, full history (vcpkg.json pins a builtin-baseline commit)
+#   CommonLibSSE-NG  E:\ClaudeCoding\extern\CommonLibSSE-NG at 13.1.0 (commit 12d61f3c), with submodules
+#   vcpkg            E:\ClaudeCoding\vcpkg, full history (vcpkg.json pins a builtin-baseline commit)
 #
 # The first build compiles CommonLibSSE-NG and the vcpkg packages and takes a while; later ones are quick.
 param(
     [string]$Config = 'Release',
-    [string]$CommonLib = 'C:\ClaudeCoding\extern\CommonLibSSE-NG',
-    [string]$Vcpkg = 'C:\ClaudeCoding\vcpkg',
-    [string]$BuildDir = (Join-Path $env:LOCALAPPDATA 'vcast-build')
+    [string]$CommonLib = 'E:\ClaudeCoding\extern\CommonLibSSE-NG',
+    [string]$Vcpkg = 'E:\ClaudeCoding\vcpkg',
+    [string]$BuildDir = (Join-Path $env:LOCALAPPDATA 'vcast-build-e')
 )
 # native tools write progress to stderr; that must not turn into an error
 $ErrorActionPreference = 'Continue'
