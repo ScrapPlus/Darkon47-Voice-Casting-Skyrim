@@ -1,4 +1,9 @@
-# Voice Casting changelog: 0.8.5 to 0.10.3
+# Voice Casting changelog: 0.8.5 to 0.10.4
+
+## 0.10.4
+- **Shout words with accented letters work properly.** A word a mod spells with an accent or
+  macron ("Dáh", "Dāh") is read as its plain letters ("Dah"). Before, the accented letter was
+  dropped, so the word showed as "D" on the Shouts and Powers page and lost its pronunciation.
 
 ## 0.10.3
 - **Multi-casts are staggered.** A spell cast several times over (Metamagic's "gemini", a

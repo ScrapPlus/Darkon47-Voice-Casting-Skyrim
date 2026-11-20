@@ -1338,3 +1338,12 @@ loop). Each repeat is a full `cast_as_player` with the same Terms (charged, XP);
 `UI::GameIsPaused`, and the first failure or the player's death drops the rest. The context's
 `spent` covers only the first. The build moved with the workspace: native/build.ps1 defaults to
 E:\ClaudeCoding's CommonLib and vcpkg and the build folder %LOCALAPPDATA%\vcast-build-e.
+
+## 47. 0.10.4: accented letters in shout words
+
+A load order where Unrelenting Force's third word came through as "D": the word's name held a
+letter `clean` (refresh_extras) turned into a space, leaving a token with no vowel (pron "d").
+Offline it still matched "fus ro dah", but showed wrong. `clean` now maps two-byte UTF-8 letters
+U+00C0..017F (Latin-1 and Latin Extended-A: accents, macrons) and Windows-1252 bytes 0xC0..0xFF to
+plain letters; longer UTF-8 characters and symbols become spaces. native/build.ps1 finds CommonLib
+and vcpkg three folders up from itself, so the workspace can change drives.

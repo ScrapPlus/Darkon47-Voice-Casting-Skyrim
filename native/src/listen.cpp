@@ -1616,14 +1616,37 @@ namespace hearing
 
 			std::vector<recog::Phrase> phrases;
 			std::vector<std::string>   lines;
-			const auto                 clean = [](std::string a_text) {
-                // the recogniser's words: letters, apostrophes and spaces
-                for (auto& c : a_text) {
-                    if (!std::isalpha(static_cast<unsigned char>(c)) && c != '\'') {
-                        c = ' ';
-                    }
-                }
-                return a_text;
+			const auto                 clean = [](const std::string& a_text) {
+				// the recogniser's words: plain letters, apostrophes and spaces. Accented letters become
+				// plain ones ("Dáh" -> "Dah"), whether the name is UTF-8 or the game's Windows-1252; a
+				// mod's renamed word would otherwise lose its vowel ("D", 0.10.3)
+				// each letter's plain form ('\0': none): U+00C0..00FF, then U+0100..017F (macrons and the like)
+				static constexpr char kLatin1[] = "AAAAAAACEEEEIIII" "DNOOOOO\0OUUUUYTs" "aaaaaaaceeeeiiii" "dnooooo\0ouuuuyty";
+				static constexpr char kExtA[] = "AaAaAaCcCcCcCcDd" "DdEeEeEeEeEeGgGg" "GgGgHhHhIiIiIiIi" "IiIiJjKkkLlLlLlL"
+				                                "lLlNnNnNnnNnOoOo" "OoOoRrRrRrSsSsSs" "SsTtTtTtUuUuUuUu" "UuUuWwYyYZzZzZzs";
+				const auto plain = [](unsigned a_code) {
+					const char c = a_code >= 0xC0 && a_code <= 0xFF ? kLatin1[a_code - 0xC0] : a_code >= 0x100 && a_code <= 0x17F ? kExtA[a_code - 0x100] : '\0';
+					return c ? c : ' ';
+				};
+				const auto byte = [&](std::size_t a_at) { return static_cast<unsigned char>(a_text[a_at]); };
+				const auto cont = [&](std::size_t a_at) { return a_at < a_text.size() && (byte(a_at) & 0xC0) == 0x80; };
+				std::string out;
+				for (std::size_t i = 0; i < a_text.size(); ++i) {
+					const auto c = byte(i);
+					if (c < 0x80) {
+						out += std::isalpha(c) || c == '\'' ? static_cast<char>(c) : ' ';
+					} else if (c >= 0xC2 && c <= 0xDF && cont(i + 1)) {
+						out += plain(((c & 0x1Fu) << 6) | (byte(++i) & 0x3Fu));  // a two-byte UTF-8 letter
+					} else if (c >= 0xE0 && cont(i + 1)) {
+						while (cont(i + 1)) {
+							++i;  // a longer UTF-8 character: no plain letter
+						}
+						out += ' ';
+					} else {
+						out += c >= 0xC0 ? plain(c) : ' ';  // Windows-1252, the game's own encoding
+					}
+				}
+				return out;
 			};
 			for (auto* shout : shouts) {
 				const int usable = unlocked_words(shout);
