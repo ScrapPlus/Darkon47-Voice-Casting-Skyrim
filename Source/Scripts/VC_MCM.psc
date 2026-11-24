@@ -1,12 +1,18 @@
 Scriptname VC_MCM extends MCM_ConfigBase
 {Voice Casting's MCM (MCM Helper). Most settings bind straight to the VC_* globals in
-MCM/Config/VoiceCasting/config.json; this script handles the buttons, the cast-mode hotkey and
-the Grimoire page, which it builds itself: one row per known spell, grouped by school, with its
-incantation on the right and the bind actions in its menu.}
+MCM/Config/VoiceCasting/config.json; this script handles the buttons, the cast-mode hotkey, and the
+pages it builds itself: the Grimoire (every known spell with its incantation and every phrase bound
+to it; select one to edit it), the shouts and powers list, and the add-ons' pages. The actions
+themselves are in VC_Settings, shared with the Magelight / Prisma UI page.}
 
 ; settings changed in the menu (sources, alphabet options) apply to the next utterance
 Event OnConfigClose()
     VC_Core.Rebind()
+EndEvent
+
+Event OnConfigOpen()
+    parent.OnConfigOpen()
+    eKey = "" ; each visit starts on the lists
 EndEvent
 
 Function KeyToggleCastMode()
@@ -15,77 +21,32 @@ Function KeyToggleCastMode()
     EndIf
 EndFunction
 
-; each length mode has its own table; build it now if this is its first use
 Function TagSlotsChanged(Int aiValue)
-    (Game.GetFormFromFile(0x80C, "VoiceCasting.esp") as GlobalVariable).SetValue(aiValue as Float)
-    VC_Core.Rebind()
-    If VC_Incant.HasDll()
-        ; each length mode has its own folder of files; the DLL switches to it in a moment
-        Int total = VoiceCastingNative.BuildTable(aiValue, false)
-        ShowMessage(total + " incantations for this setting.", false)
-        VC_Core.Get().UpdateSpells()
-    ElseIf !VC_Incant.IsBuilt()
-        (VC_Core.Get().GetAlias(0) as VC_PlayerAlias).RequestBuild(false)
-        ShowMessage("Building incantations for this setting in the background. You will see a message when they are ready.", false)
-    EndIf
+    Say(VC_Settings.TagSlots(aiValue))
 EndFunction
 
 Function ShowTableStatus()
-    If VC_Incant.HasDll()
-        ShowMessage(VoiceCastingNative.TableStatus(), false)
-        Return
-    EndIf
-    String file = VC_Incant.TableFile()
-    If JsonUtil.GetIntValue(file, "meta.built") != 1
-        ShowMessage("Incantations for this tag setting are not built yet. They build a few seconds after a save loads.", false)
-        Return
-    EndIf
-    String tags = "Heart of Magic catalog"
-    If JsonUtil.GetIntValue(file, "meta.catalog") == 0
-        tags = "spell effects (Heart of Magic catalog not found)"
-    EndIf
-    String text = "Incantations: " + JsonUtil.GetIntValue(file, "meta.codes") + "\n"
-    text += "Spells scanned: " + JsonUtil.GetIntValue(file, "meta.pool") + "\n"
-    Int len = 2
-    While len <= 8
-        Int count = JsonUtil.GetIntValue(file, "meta.len" + len)
-        If count > 0
-            text += len + " syllables: " + count + "\n"
-        EndIf
-        len += 1
-    EndWhile
-    text += "Largest group: " + JsonUtil.GetIntValue(file, "meta.maxGroup") + "\n"
-    text += "Tags from: " + tags
-    ShowMessage(text, false)
+    Say(VC_Settings.TableStatus())
 EndFunction
 
 Function RebuildTable()
-    If VC_Incant.HasDll()
-        If ShowMessage("Give new incantations to every spell this game assigned one to? Incantations that came with the mod stay as they are; the others may change.", true, "Rebuild", "Cancel")
-            Int total = VoiceCastingNative.BuildTable(VC_Incant.LengthMode(), true)
-            VC_Core.Get().UpdateSpells()
-            ShowMessage("Rebuilt: " + total + " incantations.", false)
-        EndIf
-        Return
-    EndIf
-    If ShowMessage("Rebuild every incantation for this tag setting? Phrases you have learned may change.", true, "Rebuild", "Cancel")
-        VC_Core.Rebuild()
-        ShowMessage("Rebuilding in the background. You will see a message when it is done.", false)
+    If ShowMessage("Give new incantations to every spell this game assigned one to? Incantations that came with the mod stay as they are; the others may change.", true, "Rebuild", "Cancel")
+        Say(VC_Settings.RebuildTable())
     EndIf
 EndFunction
 
 Function ExportDSN()
-    String path = VC_Core.ExportDSN()
-    ShowMessage("Wrote your known spells' incantations for Dragonborn Speaks Naturally to\n" + path + "\n(in MO2's overwrite folder). Paste the lines under [ConsoleCommands] in DragonbornSpeaksNaturally.ini and restart DSN.", false)
+    Say(VC_Settings.ExportDSN())
 EndFunction
 
 Function DescriptionChanged(Int aiValue)
-    (Game.GetFormFromFile(0x811, "VoiceCasting.esp") as GlobalVariable).SetValue(aiValue as Float)
-    If SKSE.GetPluginVersion("VoiceCasting") <= 0
-        ShowMessage("VoiceCasting.dll is not loaded, so spell descriptions can't show incantations.", false)
-        Return
+    Say(VC_Settings.Description(aiValue))
+EndFunction
+
+Function Say(String asText)
+    If asText != ""
+        ShowMessage(asText, false)
     EndIf
-    VoiceCastingNative.SetDescriptionLine(aiValue != 0)
 EndFunction
 
 ; -----------------------------------------------------------------------------
@@ -96,7 +57,7 @@ EndFunction
 Float Property ToleranceMax = 2.0 AutoReadOnly
 
 ; 1.5 -> "1.50"
-String Function TwoPlaces(Float afValue)
+String Function TwoPlaces(Float afValue) Global
     Int hundredths = Math.Floor(afValue * 100.0 + 0.5)
     Int cents = hundredths % 100
     String tail = cents
@@ -108,7 +69,7 @@ String Function TwoPlaces(Float afValue)
 EndFunction
 
 ; "1.25", ".5", "2" -> the number; -1.0 when it is not a plain number (Papyrus reads "abc" as 0.0)
-Float Function ParseTolerance(String asText)
+Float Function ParseTolerance(String asText) Global
     Int n = StringUtil.GetLength(asText)
     If n == 0
         Return -1.0
@@ -152,9 +113,7 @@ Function ToleranceTyped(String asValue)
 EndFunction
 
 Function CommandCertaintyChanged(Float afValue)
-    If SKSE.GetPluginVersion("VoiceCasting") > 0
-        VoiceCastingNative.SetCommandConfidence(afValue)
-    EndIf
+    VC_Settings.CommandCertainty(afValue)
 EndFunction
 
 ; the Listening, Spell Casting and Shouts and Powers toggles kept in MCM Helper's file
@@ -164,31 +123,38 @@ Function OptionsChanged()
 EndFunction
 
 Function ShowRecognizerStatus()
-    If SKSE.GetPluginVersion("VoiceCasting") <= 0
-        ShowMessage("VoiceCasting.dll is not loaded, so the built-in recogniser isn't running. Check that SKSE, Address Library and powerofthree's Papyrus Extender are installed and that your game version is supported.", false)
-        Return
-    EndIf
-    String text = VoiceCastingNative.RecognizerStatus()
-    If VC_Core.Get().CastMode == false
-        text += "\n\nListening is off: use the Voice of the Arcane power or your hotkey, or turn on Always listening."
-    EndIf
-    If VC_Cast.GetFloat(0x812, 1.0) == 0.0
-        text += "\n\nThe speech recognition engine is set to SkyrimNet, so the built-in recogniser doesn't listen."
-    EndIf
-    ShowMessage(text, false)
+    Say(VC_Settings.RecognizerStatus())
 EndFunction
 
 Function SpellingChanged(Int aiValue)
-    If SKSE.GetPluginVersion("VoiceCasting") > 0
-        VoiceCastingNative.SetSpelling(aiValue)
-    EndIf
+    VC_Settings.Spelling(aiValue)
 EndFunction
 
+; also the Spells page's button: rereads the spell list now
+Function UpdateSpells()
+    Say(VC_Settings.UpdateSpells())
+EndFunction
+
+Event OnPageReset(String a_page)
+    parent.OnPageReset(a_page)
+    If a_page == "Grimoire"
+        If eKey != "" && ePage == "Grimoire"
+            BuildEditor()
+        Else
+            BuildGrimoire()
+        EndIf
+    ElseIf a_page == "Add-ons"
+        BuildAddons()
+    ElseIf a_page == "Shouts and Powers"
+        BuildShoutsAndPowers()
+    EndIf
+EndEvent
+
 ; =============================================================================
-; Grimoire page: built here, not in config.json
+; Grimoire page: every known spell by school, its incantation, and every phrase bound to it
 ; =============================================================================
-; Each spell is a menu row whose state is "VCG_<index>" (the Better Third Person Selection way:
-; the ST events run in whatever state SkyUI went to, and GetState() names the row).
+; Spell rows are "VCG_<index>", their phrases "VCP_<index>_<n>" (the Better Third Person Selection
+; way: the ST events run in whatever state SkyUI went to, and GetState() names the row).
 
 String[] gKeys          ; the rows' spells, as the page was built
 String[] gTitles
@@ -198,17 +164,6 @@ String[] gBindPhrases
 Form[] gSpells
 String[] gHolders       ; who took each row's spell out of voice casting, "" when it is in (0.9.0)
 Bool[] gNoIncant        ; the row's generated incantation is switched off (0.10.0)
-
-Event OnPageReset(String a_page)
-    parent.OnPageReset(a_page)
-    If a_page == "Grimoire"
-        BuildGrimoire()
-    ElseIf a_page == "Add-ons"
-        BuildAddons()
-    ElseIf a_page == "Shouts and Powers"
-        BuildShoutsAndPowers()
-    EndIf
-EndEvent
 
 ; schools in incantation-root order (VC_Incant.SchoolConsonant), then spells with no incantation
 String Function SchoolOfRow(Int aiGroup)
@@ -252,7 +207,7 @@ Int Function GroupOf(String asCode)
     Return g
 EndFunction
 
-Function BuildGrimoire()
+Function ReadGrimoire()
     VC_Core core = VC_Core.Get()
     core.GrimoireLines() ; rereads the spell list in the background; this shows it as last read
     gKeys = core.GrimoireKeys()
@@ -263,7 +218,7 @@ Function BuildGrimoire()
     gSpells = core.GrimoireSpells()
     gHolders = PapyrusUtil.StringArray(gKeys.Length)
     gNoIncant = Utility.CreateBoolArray(gKeys.Length)
-    If SKSE.GetPluginVersion("VoiceCasting") > 0
+    If VC_Settings.HasDll()
         Int r = 0
         While r < gKeys.Length && r < gSpells.Length
             gHolders[r] = VoiceCastingNative.DeregisteredBy(gSpells[r] as Spell)
@@ -271,6 +226,11 @@ Function BuildGrimoire()
             r += 1
         EndWhile
     EndIf
+EndFunction
+
+Function BuildGrimoire()
+    ReadGrimoire()
+    VC_Core core = VC_Core.Get()
     SetCursorFillMode(TOP_TO_BOTTOM)
     SetCursorPosition(0)
     AddTextOptionST("VCU_UPDATE", "Update my spells", "")
@@ -286,18 +246,21 @@ Function BuildGrimoire()
         Return
     EndIf
 
-    ; how many rows each school needs (a header + its spells), to split the two columns evenly
+    ; how many rows each school needs (a header + its spells + their phrases), to split the columns evenly
     Int[] sizes = new Int[8]
+    Int[] rowsOf = new Int[8]
     Int i = 0
     While i < n
-        sizes[RowGroup(i)] = sizes[RowGroup(i)] + 1
+        Int gi = RowGroup(i)
+        sizes[gi] = sizes[gi] + 1
+        rowsOf[gi] = rowsOf[gi] + 1 + BoundCount(gKeys[i])
         i += 1
     EndWhile
     Int rows = 0
     Int g = 0
     While g < 8
         If sizes[g] > 0
-            rows += sizes[g] + 1
+            rows += rowsOf[g] + 1
         EndIf
         g += 1
     EndWhile
@@ -306,12 +269,12 @@ Function BuildGrimoire()
     Int placed = 1 ; the Update row
     Bool right = false
     Int shown = 0
-    Bool dll = SKSE.GetPluginVersion("VoiceCasting") > 0 ; for the incantations' spelling (plain or IPA)
+    Bool dll = VC_Settings.HasDll() ; for the incantations' spelling (plain or IPA)
 
     g = 0
     While g < 8
         If sizes[g] > 0 && placed < limit
-            If !right && placed > 1 && placed + sizes[g] / 2 >= half
+            If !right && placed > 1 && placed + rowsOf[g] / 2 >= half
                 SetCursorPosition(1)
                 right = true
             EndIf
@@ -324,23 +287,28 @@ Function BuildGrimoire()
                     If dll && value != ""
                         value = VoiceCastingNative.ShownCode(value)
                     EndIf
-                    Int bound = BoundCount(gKeys[i])
-                    If bound > 0 && g != 6
-                        value += "  +" + bound
-                    EndIf
                     If g == 7
-                        value = bound + " phrase(s)"
-                    EndIf
-                    If g == 6
-                        ; no incantation shown: the spell is out of voice casting
+                        value = "incantation off"
+                    ElseIf g == 6
                         value = "off"
                         If gHolders[i] != "player"
                             value = "off (" + gHolders[i] + ")"
                         EndIf
                     EndIf
-                    AddMenuOptionST("VCG_" + i, gTitles[i], value)
+                    AddTextOptionST("VCG_" + i, gTitles[i], value)
                     placed += 1
                     shown += 1
+                    ; every phrase of the player's own, under its spell
+                    Int b = 0
+                    Int nth = 0
+                    While b < gBindKeys.Length && placed < limit
+                        If gBindKeys[b] == gKeys[i]
+                            AddTextOptionST("VCP_" + i + "_" + nth, "      \"" + gBindPhrases[b] + "\"", "", OPTION_FLAG_DISABLED)
+                            placed += 1
+                            nth += 1
+                        EndIf
+                        b += 1
+                    EndWhile
                 EndIf
                 i += 1
             EndWhile
@@ -364,7 +332,7 @@ Int Function BoundCount(String asKey)
     Return count
 EndFunction
 
-; the row the current ST event is for, or -1
+; the Grimoire row the current ST event is for, or -1
 Int Function RowIndex()
     String s = GetState()
     If StringUtil.Find(s, "VCG_") != 0 || !gKeys
@@ -377,28 +345,227 @@ Int Function RowIndex()
     Return i
 EndFunction
 
-; "Update my spells" (the Grimoire's first row)
+; =============================================================================
+; The editor: one spell, shout or power, with everything that casts it. It replaces the Grimoire's
+; list, or the shouts and powers list in that page's right column. Phrases can be typed, or said
+; with the menu open: the game stays paused while it listens.
+; =============================================================================
+String ePage = ""     ; the page the editor is on
+String eKey = ""      ; "" when no editor is open
+String eTitle = ""
+String eKind = ""     ; "spell", "shout", "power", "lesser power"
+Form eSpell           ; the spell (None for shouts and powers)
+String[] ePhrases     ; the phrases as shown
+
+Function OpenEditor(String asPage, String asKey, String asTitle, String asKind, Form akSpell)
+    ePage = asPage
+    eKey = asKey
+    eTitle = asTitle
+    eKind = asKind
+    eSpell = akSpell
+    ForcePageReset()
+EndFunction
+
+Function CloseEditor()
+    eKey = ""
+    ForcePageReset()
+EndFunction
+
+; draws the editor where the cursor is (top to bottom)
+Function BuildEditor()
+    VC_Core core = VC_Core.Get()
+    SetCursorFillMode(TOP_TO_BOTTOM)
+    If ePage == "Grimoire"
+        SetCursorPosition(0)
+    Else
+        SetCursorPosition(1)
+    EndIf
+    AddTextOptionST("VCE_BACK", "<< Back to the list", "")
+    AddHeaderOption(eTitle)
+    Spell sp = eSpell as Spell
+    Bool dll = VC_Settings.HasDll()
+    String holder = ""
+    If sp && dll
+        holder = VoiceCastingNative.DeregisteredBy(sp)
+    EndIf
+
+    If sp
+        String code = ""
+        If dll
+            code = VoiceCastingNative.CodeOf(sp)
+        EndIf
+        If code == ""
+            AddTextOption("Incantation", "none (name only)", OPTION_FLAG_DISABLED)
+        Else
+            AddTextOption("Incantation", VoiceCastingNative.ShownCode(code), OPTION_FLAG_DISABLED)
+            AddToggleOptionST("VCE_INCANT", "Its incantation casts it", !VoiceCastingNative.IsIncantationOff(sp), FlagIf(!dll || holder != ""))
+        EndIf
+        If holder == "" || StringUtil.Find(holder, "player") >= 0
+            AddToggleOptionST("VCE_VOICE", "Voice-cast this spell", holder == "", FlagIf(!dll))
+        Else
+            AddTextOption("Voice-cast this spell", "held off by " + holder, OPTION_FLAG_DISABLED)
+        EndIf
+    Else
+        Bool off = ShoutOff(eKey)
+        AddTextOption("Kind", eKind, OPTION_FLAG_DISABLED)
+        AddToggleOptionST("VCE_SHOUTON", "Answers the voice", !off, FlagIf(!dll))
+    EndIf
+
+    ePhrases = core.PhrasesFor(eKey)
+    AddHeaderOption("Your phrases (" + ePhrases.Length + " of 3)")
+    If ePhrases.Length == 0
+        AddTextOption("None yet", "", OPTION_FLAG_DISABLED)
+    EndIf
+    Int i = 0
+    While i < ePhrases.Length
+        AddTextOptionST("VCE_P_" + i, "\"" + ePhrases[i] + "\"", "Remove")
+        i += 1
+    EndWhile
+
+    AddHeaderOption("Add a phrase")
+    AddInputOptionST("VCE_TYPE", "Type it", "", FlagIf(!dll))
+    AddTextOptionST("VCE_WORDS", "Say it: your own words", "Start", FlagIf(!dll))
+    AddTextOptionST("VCE_CHANT", "Say it: a chant of syllables", "Start", FlagIf(!dll))
+    String status = core.BindStatus(eKey)
+    If core.IsBinding()
+        AddTextOptionST("VCE_STATUS", "Listening...", "Refresh / Cancel")
+    ElseIf status != ""
+        AddTextOptionST("VCE_STATUS", "Last try", "Refresh")
+    EndIf
+EndFunction
+
+Int Function FlagIf(Bool abDisabled)
+    If abDisabled
+        Return OPTION_FLAG_DISABLED
+    EndIf
+    Return OPTION_FLAG_NONE
+EndFunction
+
+Bool Function IsEditorState()
+    Return StringUtil.Find(GetState(), "VCE_") == 0
+EndFunction
+
+Function EditorSelect()
+    String s = GetState()
+    VC_Core core = VC_Core.Get()
+    Spell sp = eSpell as Spell
+    If s == "VCE_BACK"
+        CloseEditor()
+    ElseIf s == "VCE_INCANT"
+        Bool on = VoiceCastingNative.IsIncantationOff(sp) ; off now: switch it on
+        If !on && !ShowMessage("Stop listening for " + eTitle + "'s incantation?\n\nIts name and your phrases still cast it. The incantation stays reserved, so you get the same one back if you switch it on again. This applies to all your characters.", true, "Stop", "Cancel")
+            Return
+        EndIf
+        Say(VC_Settings.IncantationOn(sp, eKey, eTitle, on))
+        ForcePageReset()
+    ElseIf s == "VCE_VOICE"
+        If VoiceCastingNative.DeregisteredBy(sp) != ""
+            Say(VC_Settings.Reregister(sp, eTitle))
+        ElseIf ShowMessage("Stop voice-casting " + eTitle + "?\n\nIt won't be listened for, and its incantation is hidden from its card. Its incantation stays reserved, so you get the same one back if you turn it on again. This applies to all your characters.", true, "Stop", "Cancel")
+            Say(VC_Settings.Deregister(sp, eTitle))
+        EndIf
+        ForcePageReset()
+    ElseIf s == "VCE_SHOUTON"
+        VoiceCastingNative.SetVoiceOff(eKey, !ShoutOff(eKey))
+        ForcePageReset()
+    ElseIf StringUtil.Find(s, "VCE_P_") == 0
+        Int i = StringUtil.Substring(s, 6) as Int
+        If i >= 0 && i < ePhrases.Length && ShowMessage("Remove \"" + ePhrases[i] + "\" from " + eTitle + "?", true, "Remove", "Cancel")
+            core.RemoveBinding(eKey, ePhrases[i])
+            ForcePageReset()
+        EndIf
+    ElseIf s == "VCE_WORDS" || s == "VCE_CHANT"
+        Int mode = 1
+        String what = "your own words"
+        If s == "VCE_CHANT"
+            mode = 2
+            what = "a chant of syllables (like zu ra ki ba)"
+        EndIf
+        String full = ""
+        If core.PhraseCount(eKey) >= 3
+            full = "\n\nIt already has three phrases: the oldest will be dropped."
+        EndIf
+        If ShowMessage("Bind " + what + " to " + eTitle + "?\n\nAfter you press Start, say it, then say it once more to confirm. The game stays paused. Select the \"Listening\" row afterwards to see how it went." + full, true, "Start", "Cancel")
+            VC_Settings.StartBind(eKey, eTitle, mode)
+            Utility.WaitMenuMode(0.2)
+            ForcePageReset()
+        EndIf
+    ElseIf s == "VCE_STATUS"
+        If core.IsBinding()
+            If !ShowMessage(core.BindStatus(eKey), true, "Keep listening", "Cancel binding")
+                core.CancelBind()
+            EndIf
+        Else
+            Say(core.BindStatus(eKey))
+        EndIf
+        ForcePageReset()
+    EndIf
+EndFunction
+
+Function EditorHighlight()
+    String s = GetState()
+    If s == "VCE_BACK"
+        SetInfoText("Back to the whole list.")
+    ElseIf s == "VCE_INCANT"
+        SetInfoText("On: saying its generated incantation casts it. Off: only its name and your own phrases do. Its incantation stays reserved either way. Applies to all characters.")
+    ElseIf s == "VCE_VOICE"
+        SetInfoText("Off: the spell isn't listened for at all and its card shows no incantation. Applies to all characters.")
+    ElseIf s == "VCE_SHOUTON"
+        SetInfoText("Off: never cast by voice, your phrases included. Applies to all characters.")
+    ElseIf StringUtil.Find(s, "VCE_P_") == 0
+        SetInfoText("Saying this casts " + eTitle + ". Select to remove it. Phrases are kept for every character, outside your saves.")
+    ElseIf s == "VCE_TYPE"
+        SetInfoText("Type the words that should cast " + eTitle + " (4 letters or more). Bound at once, no speaking needed. A spell keeps up to three phrases.")
+    ElseIf s == "VCE_WORDS"
+        SetInfoText("Say ordinary words (\"by winter's teeth\") with the menu open. You say it twice; the second time confirms.")
+    ElseIf s == "VCE_CHANT"
+        SetInfoText("Say a chant of syllables (\"zu ra ki ba\") with the menu open. You say it twice; the second time confirms.")
+    ElseIf s == "VCE_STATUS"
+        SetInfoText(VC_Core.Get().BindStatus(eKey))
+    EndIf
+EndFunction
+
+Function EditorInputAccept(String asText)
+    If GetState() == "VCE_TYPE"
+        Say(VC_Core.Get().BindTyped(eKey, eTitle, asText))
+        ForcePageReset()
+    EndIf
+EndFunction
+
+; "Update my spells" (the Grimoire's first row), Grimoire rows open the editor
 Event OnSelectST()
     parent.OnSelectST()
     If IsAddonState()
         AddonSelect()
         Return
     EndIf
+    If IsEditorState()
+        EditorSelect()
+        Return
+    EndIf
+    If ExtraIndex() >= 0
+        Int x = ExtraIndex()
+        OpenEditor("Shouts and Powers", sKeys[x], sNames[x], sKinds[x], None)
+        Return
+    EndIf
     If GetState() == "VCU_UPDATE"
         UpdateSpells()
         ForcePageReset()
+        Return
+    EndIf
+    Int i = RowIndex()
+    If i >= 0
+        OpenEditor("Grimoire", gKeys[i], gTitles[i], "spell", gSpells[i])
     EndIf
 EndEvent
-
-; also the Spells page's button: rereads the spell list now
-Function UpdateSpells()
-    Int n = VC_Core.Get().UpdateSpells()
-    ShowMessage(n + " of your spells answer the voice. Spells you learn are picked up by themselves; this is for ones a mod added without the \"spell learned\" message.", false)
-EndFunction
 
 Event OnHighlightST()
     If IsAddonState()
         AddonHighlight()
+        Return
+    EndIf
+    If IsEditorState()
+        EditorHighlight()
         Return
     EndIf
     If ExtraIndex() >= 0
@@ -415,151 +582,43 @@ Event OnHighlightST()
     EndIf
     String text = gTitles[i]
     If gHolders[i] != ""
-        If gHolders[i] == "player"
-            SetInfoText(text + " is out of voice casting: it isn't listened for and shows no incantation. Select it to voice-cast it again.")
-        ElseIf StringUtil.Find(gHolders[i], "player") >= 0
-            SetInfoText(text + " is out of voice casting (held by " + gHolders[i] + "). Select it to release your part; it stays out while a mod holds it.")
+        If StringUtil.Find(gHolders[i], "player") >= 0 && gHolders[i] != "player"
+            text += " is out of voice casting (held by " + gHolders[i] + ")"
+        ElseIf gHolders[i] == "player"
+            text += " is out of voice casting"
         Else
-            SetInfoText(text + " was taken out of voice casting by " + gHolders[i] + ". It comes back when that mod releases it.")
+            text += " was taken out of voice casting by " + gHolders[i] + ". It comes back when that mod releases it"
         EndIf
-        Return
-    EndIf
-    If gCodes[i] != ""
-        text += ". Incantation: " + gCodes[i]
-        If SKSE.GetPluginVersion("VoiceCasting") > 0
-            String ipa = VoiceCastingNative.ShownCode(gCodes[i])
-            If ipa != gCodes[i]
-                text += " " + ipa ; both spellings side by side while IPA is on
+    Else
+        If gCodes[i] != ""
+            text += ". Incantation: " + gCodes[i]
+            If VC_Settings.HasDll()
+                String ipa = VoiceCastingNative.ShownCode(gCodes[i])
+                If ipa != gCodes[i]
+                    text += " " + ipa ; both spellings side by side while IPA is on
+                EndIf
             EndIf
         EndIf
+        If gNoIncant[i]
+            text += ". Its incantation is switched off: only its name and your own phrases cast it"
+        EndIf
     EndIf
-    String bound = VC_Core.Get().BoundPhrases(gKeys[i], gBindKeys, gBindPhrases)
-    If bound != ""
-        text += ". Your phrases: " + bound
-    EndIf
-    If gNoIncant[i]
-        text += ". Its incantation is switched off: only its name and your own phrases cast it"
-    EndIf
-    SetInfoText(text + ". Select it to bind your own words or chant, switch its incantation off or on, or stop voice-casting it.")
+    SetInfoText(text + ". Select it to add or remove phrases, switch its incantation off or on, or stop voice-casting it.")
 EndEvent
-
-; the row's spell is out of voice casting and the player holds part of that
-Bool Function PlayerHolds(Int aiRow)
-    Return StringUtil.Find(gHolders[aiRow], "player") >= 0
-EndFunction
 
 Event OnMenuOpenST()
     parent.OnMenuOpenST()
     If IsAddonState()
         AddonMenuOpen()
-        Return
     EndIf
-    If ExtraIndex() >= 0
-        ExtraMenuOpen()
-        Return
-    EndIf
-    Int i = RowIndex()
-    If i < 0
-        Return
-    EndIf
-    String[] options
-    If gHolders[i] != ""
-        options = new String[2]
-        options[0] = "Voice-cast this spell again"
-        If !PlayerHolds(i)
-            options[0] = "Held by " + gHolders[i]
-        EndIf
-        options[1] = "Cancel"
-    Else
-        options = new String[6]
-        options[0] = "Bind words to it"
-        options[1] = "Bind a chant to it"
-        options[2] = "Remove my phrases for it"
-        options[3] = "Don't voice-cast this spell"
-        If gNoIncant[i]
-            options[4] = "Listen for its incantation again"
-        Else
-            options[4] = "Stop listening for its incantation"
-        EndIf
-        options[5] = "Cancel"
-    EndIf
-    SetMenuDialogOptions(options)
-    SetMenuDialogStartIndex(options.Length - 1)
-    SetMenuDialogDefaultIndex(options.Length - 1)
 EndEvent
 
 Event OnMenuAcceptST(Int a_index)
     parent.OnMenuAcceptST(a_index)
     If IsAddonState()
         AddonMenuAccept(a_index)
-        Return
-    EndIf
-    If ExtraIndex() >= 0
-        ExtraMenuAccept(a_index)
-        Return
-    EndIf
-    Int i = RowIndex()
-    If i < 0
-        Return
-    EndIf
-    If gHolders[i] != ""
-        If a_index == 0 && PlayerHolds(i)
-            VoiceCastingApi.Reregister(gSpells[i] as Spell, "player")
-            If VoiceCastingApi.IsRegistered(gSpells[i] as Spell)
-                ShowMessage(gTitles[i] + " answers the voice again, with its old incantation.", false)
-            Else
-                ShowMessage("Released. " + gTitles[i] + " stays out of voice casting while " + VoiceCastingNative.DeregisteredBy(gSpells[i] as Spell) + " holds it.", false)
-            EndIf
-            ForcePageReset()
-        EndIf
-        Return
-    EndIf
-    If a_index == 0 || a_index == 1
-        StartBind(i, a_index + 1)
-    ElseIf a_index == 2
-        Int removed = VC_Core.Get().RemoveBindings(gKeys[i])
-        ShowMessage("Removed " + removed + " phrase(s) from " + gTitles[i] + ".", false)
-        ForcePageReset()
-    ElseIf a_index == 3
-        If SKSE.GetPluginVersion("VoiceCasting") <= 0
-            ShowMessage("This needs VoiceCasting.dll, which is not loaded.", false)
-            Return
-        EndIf
-        If ShowMessage("Stop voice-casting " + gTitles[i] + "?\n\nIt won't be listened for, and its incantation is hidden from its card and here. Its incantation stays reserved, so you get the same one back if you turn it on again. This applies to all your characters.", true, "Stop", "Cancel")
-            VoiceCastingApi.Deregister(gSpells[i] as Spell, "player")
-            ForcePageReset()
-        EndIf
-    ElseIf a_index == 4
-        If SKSE.GetPluginVersion("VoiceCasting") <= 0
-            ShowMessage("This needs VoiceCasting.dll, which is not loaded.", false)
-            Return
-        EndIf
-        If gNoIncant[i]
-            VoiceCastingNative.SetIncantationOff(gSpells[i] as Spell, false)
-            ShowMessage(gTitles[i] + " answers to its incantation again: " + VoiceCastingNative.CodeOf(gSpells[i] as Spell) + ".", false)
-        ElseIf ShowMessage("Stop listening for " + gTitles[i] + "'s incantation?\n\nIts name and any phrases you bound to it still cast it. The incantation stays reserved, so you get the same one back if you switch it on again. This applies to all your characters.", true, "Stop", "Cancel")
-            VoiceCastingNative.SetIncantationOff(gSpells[i] as Spell, true)
-            If BoundCount(gKeys[i]) == 0
-                ShowMessage("Done. " + gTitles[i] + " has no phrase of your own yet: bind one from its menu, or it answers only to its name.", false)
-            EndIf
-        EndIf
-        ForcePageReset()
     EndIf
 EndEvent
-
-Function StartBind(Int aiRow, Int aiMode)
-    If SKSE.GetPluginVersion("VoiceCasting") <= 0
-        ShowMessage("Binding phrases needs VoiceCasting.dll, which is not loaded.", false)
-        Return
-    EndIf
-    String what = "your own words"
-    If aiMode == 2
-        what = "a chant of syllables (like zu ra ki ba)"
-    EndIf
-    If ShowMessage("Bind " + what + " to " + gTitles[aiRow] + "?\n\nClose the menu, then say it when asked, and once more to confirm. A spell keeps up to three phrases; they are kept for every character, outside your saves.", true, "Bind", "Cancel")
-        VC_Core.Get().RequestBind(gKeys[aiRow], gTitles[aiRow], aiMode)
-    EndIf
-EndFunction
 
 ; =============================================================================
 ; Add-ons page: settings pages other plugins registered through the API
@@ -578,7 +637,7 @@ String[] aHelps
 Function BuildAddons()
     SetCursorFillMode(TOP_TO_BOTTOM)
     SetCursorPosition(0)
-    If SKSE.GetPluginVersion("VoiceCasting") <= 0
+    If !VC_Settings.HasDll()
         AddTextOption("VoiceCasting.dll is not loaded", "", OPTION_FLAG_DISABLED)
         Return
     EndIf
@@ -619,6 +678,8 @@ Function BuildAddons()
             AddMenuOptionST(s, aLabels[i], aValues[i])
         ElseIf t == "color"
             AddColorOptionST(s, aLabels[i], aValues[i] as Int)
+        ElseIf t == "info"
+            AddTextOption(aLabels[i], aValues[i], OPTION_FLAG_DISABLED)
         Else
             AddTextOptionST(s, aLabels[i], aValues[i])
         EndIf
@@ -680,6 +741,10 @@ Event OnSliderAcceptST(Float a_value)
 EndEvent
 
 Event OnInputOpenST()
+    If GetState() == "VCE_TYPE"
+        SetInputDialogStartText("")
+        Return
+    EndIf
     Int i = AddonIndex()
     If i >= 0
         SetInputDialogStartText(aValues[i])
@@ -687,6 +752,10 @@ Event OnInputOpenST()
 EndEvent
 
 Event OnInputAcceptST(String a_input)
+    If IsEditorState()
+        EditorInputAccept(a_input)
+        Return
+    EndIf
     Int i = AddonIndex()
     If i >= 0
         AddonChanged(i, a_input)
@@ -708,7 +777,6 @@ Event OnColorAcceptST(Int a_color)
     EndIf
 EndEvent
 
-; the four events the Grimoire uses too hand their add-on rows here
 Function AddonSelect()
     Int i = AddonIndex()
     If i < 0
@@ -719,6 +787,11 @@ Function AddonSelect()
             AddonChanged(i, "0")
         Else
             AddonChanged(i, "1")
+        EndIf
+    ElseIf aTypes[i] == "button" && aExtras[i] != ""
+        ; a button with a question in its extra asks first
+        If ShowMessage(aExtras[i], true, "Yes", "Cancel")
+            AddonChanged(i, "")
         EndIf
     Else
         AddonChanged(i, "")
@@ -774,7 +847,8 @@ EndFunction
 
 ; =============================================================================
 ; Shouts and Powers page (0.10.0): the settings come from config.json; the list of the player's
-; shouts and powers in the right column is built here. Row i's state is "VCS_<i>".
+; shouts and powers in the right column is built here, each with the phrases bound to it. Row i's
+; state is "VCS_<i>"; selecting one opens the editor in that column.
 ; =============================================================================
 
 String[] sKeys    ; "shout:Skyrim.esm|0x013E07", "power:..."
@@ -783,13 +857,7 @@ String[] sKinds   ; "shout", "power", "lesser power"
 String[] sSaid    ; what Voice Casting listens for, "; " between phrases ("" when off)
 Bool[] sOff       ; switched off by the player (this row only)
 
-Function BuildShoutsAndPowers()
-    SetCursorFillMode(TOP_TO_BOTTOM)
-    SetCursorPosition(1)
-    If SKSE.GetPluginVersion("VoiceCasting") <= 0
-        AddTextOption("Needs VoiceCasting.dll", "", OPTION_FLAG_DISABLED)
-        Return
-    EndIf
+Function ReadShoutsAndPowers()
     String[] lines = VoiceCastingNative.ShoutsAndPowers()
     Int n = lines.Length
     sKeys = PapyrusUtil.StringArray(n)
@@ -797,14 +865,8 @@ Function BuildShoutsAndPowers()
     sKinds = PapyrusUtil.StringArray(n)
     sSaid = PapyrusUtil.StringArray(n)
     sOff = PapyrusUtil.BoolArray(n)
-    String[] bindKeys = VC_Core.Get().BindKeys()
-    AddHeaderOption("Yours (select one to bind or switch off)")
-    If n == 0
-        AddTextOption("No shouts or powers yet", "", OPTION_FLAG_DISABLED)
-        Return
-    EndIf
     Int i = 0
-    While i < n && i < 60
+    While i < n
         String[] parts = StringUtil.Split(lines[i], "|")
         ; "shout:Plugin.esp|0x013E07|name|kind|state|phrases": the key holds a bar of its own
         If parts.Length >= 5
@@ -816,26 +878,59 @@ Function BuildShoutsAndPowers()
                 sSaid[i] = parts[5]
             EndIf
         EndIf
-        Int bound = 0
-        Int b = 0
-        While b < bindKeys.Length
-            If bindKeys[b] == sKeys[i]
-                bound += 1
-            EndIf
-            b += 1
-        EndWhile
+        i += 1
+    EndWhile
+EndFunction
+
+Bool Function ShoutOff(String asKey)
+    ReadShoutsAndPowers()
+    Int i = sKeys.Find(asKey)
+    Return i >= 0 && sOff[i]
+EndFunction
+
+Function BuildShoutsAndPowers()
+    If !VC_Settings.HasDll()
+        SetCursorFillMode(TOP_TO_BOTTOM)
+        SetCursorPosition(1)
+        AddTextOption("Needs VoiceCasting.dll", "", OPTION_FLAG_DISABLED)
+        Return
+    EndIf
+    If eKey != "" && ePage == "Shouts and Powers"
+        BuildEditor()
+        Return
+    EndIf
+    SetCursorFillMode(TOP_TO_BOTTOM)
+    SetCursorPosition(1)
+    ReadShoutsAndPowers()
+    Int n = sKeys.Length
+    String[] bindKeys = VC_Core.Get().BindKeys()
+    String[] bindPhrases = VC_Core.Get().BindPhraseList()
+    AddHeaderOption("Yours (select one to edit it)")
+    If n == 0
+        AddTextOption("No shouts or powers yet", "", OPTION_FLAG_DISABLED)
+        Return
+    EndIf
+    Int placed = 0
+    Int i = 0
+    While i < n && placed < 56
         String value = sKinds[i]
         If sOff[i]
             value = "off"
         EndIf
-        If bound > 0
-            value += "  +" + bound
-        EndIf
-        AddMenuOptionST("VCS_" + i, sNames[i], value)
+        AddTextOptionST("VCS_" + i, sNames[i], value)
+        placed += 1
+        Int b = 0
+        While b < bindKeys.Length && placed < 56
+            If bindKeys[b] == sKeys[i]
+                AddTextOption("      \"" + bindPhrases[b] + "\"", "", OPTION_FLAG_DISABLED)
+                placed += 1
+            EndIf
+            b += 1
+        EndWhile
         i += 1
     EndWhile
-    If n > 60
-        AddTextOption("... and " + (n - 60) + " more", "", OPTION_FLAG_DISABLED)
+    If i < n
+        AddTextOption("... and " + (n - i) + " more", "", OPTION_FLAG_DISABLED)
     EndIf
 EndFunction
 
@@ -855,52 +950,11 @@ Function ExtraHighlight()
     Int i = ExtraIndex()
     String text = sNames[i] + " (" + sKinds[i] + ")"
     If sOff[i]
-        text += ". Switched off: select it to turn it back on"
+        text += ". Switched off"
     ElseIf sSaid[i] != ""
         text += ". Say: " + sSaid[i]
     Else
         text += ". Not listened for: turn it on in the settings on the left"
     EndIf
-    String bound = VC_Core.Get().BoundPhrases(sKeys[i], VC_Core.Get().BindKeys(), VC_Core.Get().BindPhraseList())
-    If bound != ""
-        text += ". Your phrases: " + bound
-    EndIf
-    SetInfoText(text + ".")
-EndFunction
-
-Function ExtraMenuOpen()
-    Int i = ExtraIndex()
-    String[] options = new String[5]
-    options[0] = "Bind words to it"
-    options[1] = "Bind a chant to it"
-    options[2] = "Remove my phrases for it"
-    If i >= 0 && sOff[i]
-        options[3] = "Turn it back on"
-    Else
-        options[3] = "Turn it off (never by voice)"
-    EndIf
-    options[4] = "Cancel"
-    SetMenuDialogOptions(options)
-    SetMenuDialogStartIndex(4)
-    SetMenuDialogDefaultIndex(4)
-EndFunction
-
-Function ExtraMenuAccept(Int aiIndex)
-    Int i = ExtraIndex()
-    If aiIndex == 0 || aiIndex == 1
-        String what = "your own words"
-        If aiIndex == 1
-            what = "a chant of syllables (like zu ra ki ba)"
-        EndIf
-        If ShowMessage("Bind " + what + " to " + sNames[i] + "?\n\nClose the menu, then say it when asked, and once more to confirm. A shout bound this way is used at the strongest level you have unlocked.", true, "Bind", "Cancel")
-            VC_Core.Get().RequestBind(sKeys[i], sNames[i], aiIndex + 1)
-        EndIf
-    ElseIf aiIndex == 2
-        Int removed = VC_Core.Get().RemoveBindings(sKeys[i])
-        ShowMessage("Removed " + removed + " phrase(s) from " + sNames[i] + ".", false)
-        ForcePageReset()
-    ElseIf aiIndex == 3 && i >= 0
-        VoiceCastingNative.SetVoiceOff(sKeys[i], !sOff[i])
-        ForcePageReset()
-    EndIf
+    SetInfoText(text + ". Select it to add or remove your own phrases, or to switch it off or on.")
 EndFunction

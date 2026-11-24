@@ -160,6 +160,7 @@ Function Maintenance()
     RegisterForModEvent("VoiceCasting_Captured", "OnCaptured")
     RegisterForModEvent("VoiceCasting_BindStart", "OnBindStart")
     RegisterForModEvent("VoiceCasting_Registration", "OnRegistrationChanged")
+    RegisterForModEvent("VoiceCasting_Page", "OnPage")
     If SKSE.GetPluginVersion("VoiceCasting") > 0
         MigrateBindings()
         SyncBindings()
@@ -381,6 +382,11 @@ Event OnNativeChannelEnded(String asEventName, String asStrArg, Float afNumArg, 
     If VC_Cast.GetFloat(0x805, 0.0) != 0.0 && !AlwaysOn() && CastMode
         ExitCastMode()
     EndIf
+EndEvent
+
+; 0.11.0: a request from the Magelight / Prisma UI page (VC_Page)
+Event OnPage(String asEventName, String asStrArg, Float afNumArg, Form akSender)
+    VC_Page.Handle(asStrArg, afNumArg as Int)
 EndEvent
 
 ; read the spell list on a thread nothing waits on (the MCM's Grimoire page asks for this)
@@ -842,44 +848,47 @@ String bindSpellName = ""
 Int bindMode = 0           ; 1 words, 2 chant (VoiceCastingNative.CapturePhrase)
 String bindFirst = ""      ; the first take, waiting for the confirmation
 Int bindTry = 0            ; counts captures, so a stale timeout can tell it is stale
+String bindStatus = ""     ; 0.11.0: how the last binding went, for the menus (notifications don't show in them)
+String bindStatusKey = ""  ; the spell bindStatus is about
 
-; From the MCM: bind a phrase to a spell once the menu has closed.
+; 0.11.0: binding starts at once, menus open or not (the game paused): the recogniser's capture opens
+; the microphone by itself. Out of menus the prompts are notifications, as before; in a menu they are
+; BindStatus(), which the MCM shows on the spell's page and the Magelight/Prisma page gets as it changes.
 Function RequestBind(String asKey, String asName, Int aiMode)
     bindKey = asKey
     bindSpellName = asName
     bindMode = aiMode
     bindFirst = ""
-    SendModEvent("VoiceCasting_BindStart")
-EndFunction
-
-Event OnBindStart(String asEventName, String asStrArg, Float afNumArg, Form akSender)
-    Int waited = 0
-    While Utility.IsInMenuMode() && waited < 1200 ; up to two minutes in menus
-        Utility.WaitMenuMode(0.1)
-        waited += 1
-    EndWhile
-    If bindKey == "" || Utility.IsInMenuMode()
-        Return
-    EndIf
-    Utility.Wait(0.5)
     String what = "words"
     If bindMode == 2
         what = "chant"
     EndIf
-    CaptureNext("Say the " + what + " that will cast " + bindSpellName)
+    bindStatusKey = asKey
+    SendModEvent("VoiceCasting_BindStart", "Say the " + what + " that will cast " + asName)
+EndFunction
+
+Event OnBindStart(String asEventName, String asStrArg, Float afNumArg, Form akSender)
+    If bindKey == ""
+        Return
+    EndIf
+    CaptureNext(asStrArg)
 EndEvent
 
-; one capture, given up after 15 seconds of silence
+; one capture, given up after 15 seconds of silence (real seconds, in menus too)
 Function CaptureNext(String asPrompt)
     bindTry += 1
     Int myTry = bindTry
-    Debug.Notification(asPrompt)
+    BindSay(asPrompt, false)
     VoiceCastingNative.CapturePhrase(bindMode)
-    Utility.Wait(15.0)
+    Int waited = 0
+    While waited < 30 && bindKey != "" && bindTry == myTry
+        Utility.WaitMenuMode(0.5)
+        waited += 1
+    EndWhile
     If bindKey != "" && bindTry == myTry
         VoiceCastingNative.CapturePhrase(0)
-        Debug.Notification("Binding cancelled: nothing was heard")
         bindKey = ""
+        BindSay("Nothing was heard: binding cancelled.", true)
     EndIf
 EndFunction
 
@@ -908,13 +917,127 @@ Event OnCaptured(String asEventName, String asStrArg, Float afNumArg, Form akSen
         AddBinding(bindKey, heard)
     EndIf
     SyncBindings()
-    EndBind("\"" + bindFirst + "\" now casts " + bindSpellName)
+    EndBind("\"" + bindFirst + "\" now casts " + bindSpellName + ".")
 EndEvent
 
 Function EndBind(String asMessage)
     bindTry += 1 ; the pending timeout is stale now
     bindKey = ""
-    Debug.Notification(asMessage)
+    VoiceCastingNative.CapturePhrase(0)
+    BindSay(asMessage, true)
+EndFunction
+
+; a prompt or result: a notification outside menus, and always the status the menus show
+Function BindSay(String asText, Bool abDone)
+    bindStatus = asText
+    If !Utility.IsInMenuMode()
+        Debug.Notification(asText)
+    EndIf
+    If SKSE.GetPluginVersion("VoiceCasting") > 0
+        String phase = "listening"
+        If abDone
+            phase = "done"
+        EndIf
+        VoiceCastingNative.PageEvent("bind", phase + "|" + bindStatusKey + "|" + asText)
+    EndIf
+EndFunction
+
+; the last binding's prompt or result for asKey ("" when the last one was for another spell)
+String Function BindStatus(String asKey)
+    If asKey != bindStatusKey
+        Return ""
+    EndIf
+    Return bindStatus
+EndFunction
+
+Bool Function IsBinding()
+    Return bindKey != ""
+EndFunction
+
+Function CancelBind()
+    If bindKey != ""
+        EndBind("Binding cancelled.")
+    EndIf
+EndFunction
+
+; 0.11.0: a phrase typed in a menu, bound at once; returns what happened
+String Function BindTyped(String asKey, String asName, String asPhrase)
+    String phrase = TidyPhrase(asPhrase)
+    If phrase == ""
+        Return "Type the words that should cast " + asName + "."
+    EndIf
+    String was = bindKey
+    bindKey = asKey ; BindProblem compares with the spell being bound
+    String problem = BindProblem(phrase)
+    bindKey = was
+    If problem != ""
+        Return "\"" + phrase + "\" can't be bound: " + problem + "."
+    EndIf
+    If PhraseCount(asKey) >= 3
+        AddBinding(asKey, phrase)
+        SyncBindings()
+        Return "\"" + phrase + "\" now casts " + asName + ". It keeps three phrases, so its oldest was dropped."
+    EndIf
+    AddBinding(asKey, phrase)
+    SyncBindings()
+    Return "\"" + phrase + "\" now casts " + asName + "."
+EndFunction
+
+; single spaces, no punctuation but apostrophes (Papyrus compares strings case-blind)
+String Function TidyPhrase(String asText)
+    String out = ""
+    Bool space = false
+    Int n = StringUtil.GetLength(asText)
+    Int i = 0
+    While i < n
+        String c = StringUtil.GetNthChar(asText, i)
+        If StringUtil.IsLetter(c) || StringUtil.IsDigit(c) || c == "'"
+            If space && out != ""
+                out += " "
+            EndIf
+            space = false
+            out += c
+        Else
+            space = true
+        EndIf
+        i += 1
+    EndWhile
+    Return out
+EndFunction
+
+; removes one phrase from a spell; true when it was there
+Bool Function RemoveBinding(String asKey, String asPhrase)
+    Int i = JsonUtil.StringListCount(BindFile(), "keys") - 1
+    While i >= 0
+        If JsonUtil.StringListGet(BindFile(), "keys", i) == asKey && JsonUtil.StringListGet(BindFile(), "phrases", i) == asPhrase
+            JsonUtil.StringListRemoveAt(BindFile(), "keys", i)
+            JsonUtil.StringListRemoveAt(BindFile(), "phrases", i)
+            JsonUtil.Save(BindFile())
+            SyncBindings()
+            Return true
+        EndIf
+        i -= 1
+    EndWhile
+    Return false
+EndFunction
+
+; the phrases bound to one spell, oldest first
+String[] Function PhrasesFor(String asKey)
+    String[] keys = BindKeys()
+    String[] phrases = BindPhraseList()
+    String[] out = PapyrusUtil.StringArray(0)
+    Int i = 0
+    While i < keys.Length && i < phrases.Length
+        If keys[i] == asKey
+            out = PapyrusUtil.PushString(out, phrases[i])
+        EndIf
+        i += 1
+    EndWhile
+    Return out
+EndFunction
+
+Int Function PhraseCount(String asKey)
+    Return PhrasesFor(asKey).Length
 EndFunction
 
 ; "" when the phrase can be bound, else why not

@@ -1,0 +1,25 @@
+#pragma once
+
+// 0.11.0: Voice Casting's settings as a web page, alongside the MCM (which stays). Optional: it runs on
+// Magelight UI when that is installed, else on Prisma UI, else not at all. Risa's All In One Menu lists
+// it when installed; Data/SKSE/Plugins/VoiceCasting/Page.json can pick the host and a hotkey.
+//
+// The page talks to Papyrus (VC_Page.psc), which owns the settings and bindings: what the page asks is
+// sent as the mod event "VoiceCasting_Page", and Papyrus answers through PageEvent / PageList. The
+// add-ons' pages are served here directly (api::menu_build / menu_change).
+namespace page
+{
+	void on_post_load();       // Risa registration
+	void on_post_post_load();  // find the hosts
+	void on_data_loaded();     // create the view, the hotkey
+
+	void open();   // any thread
+	void close();  // any thread
+	bool is_open();
+
+	// from Papyrus: one message ("message", "bind", ...) or one list ("settings", "grimoire", ...)
+	void event(const std::string& a_kind, const std::string& a_text);
+	void list(const std::string& a_kind, const std::vector<std::string>& a_lines);
+	// the fields of a request the page sent (the mod event's numArg)
+	std::vector<std::string> args(std::int32_t a_request);
+}

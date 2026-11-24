@@ -1,0 +1,8 @@
+{
+    // Voice Casting's settings page (optional; the MCM has every setting too).
+    // host: "auto" (Magelight UI when installed, else Prisma UI), "magelight", "prisma", or "off"
+    "host": "auto",
+    // a key that opens and closes the page, as a DirectX scan code (65 = F7); 0 = none.
+    // Risa's All In One Menu lists the page either way.
+    "menuKey": 0
+}

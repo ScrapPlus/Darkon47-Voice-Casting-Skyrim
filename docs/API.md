@@ -302,8 +302,9 @@ Your hook is called with a context whose `action` says why:
 | `select` | the player clicked a `text` option | read `option`; act on it |
 
 After a change or a select the page is drawn again, so `build` is the one place that says what
-the page shows. Set `message` to show the player a message box. These calls come on the script
-thread while the game is paused in the menu, not on the main thread.
+the page shows. Set `message` to show the player a message box. From the MCM these calls come on
+the script thread while the game is paused in the menu; from the Magelight / Prisma UI page
+(0.11.0) on the main thread. Don't rely on either. The same rows are drawn by both.
 
 `MenuOption(page, type, id, label, value, extra, help)`:
 
@@ -318,6 +319,10 @@ thread while the game is paused in the menu, not on the main thread.
 | `color` | 0xRRGGBB as a number | | the colour as a number |
 | `empty` | | | |
 | `column` | | | (what follows goes in the right column) |
+| `info` | shown at the right | | (0.11.0: read-only, greyed out) |
+| `button` | shown at the right | a question, or `""` | (0.11.0: `select`; a question is asked first, Yes / Cancel) |
+
+Voice Casting before 0.11.0 draws `info` and `button` as `text`.
 
 `help` is shown at the bottom of the menu when the option is highlighted. A page holds about 120
 options. Test for these functions with `VC_API_HAS(api, AddMenuPage)`; they are new in 0.9.6.

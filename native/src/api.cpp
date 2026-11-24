@@ -1398,7 +1398,7 @@ namespace api
 		}
 		Context context;
 		context.event = "menu";
-		context.put_text("action", option.type == "text" ? "select" : "change");
+		context.put_text("action", option.type == "text" || option.type == "button" ? "select" : "change");
 		context.put_text("page", page.title);
 		context.put_text("option", option.id);
 		context.put_text("value", a_value);

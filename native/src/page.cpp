@@ -1,0 +1,423 @@
+#include "page.h"
+
+#include "api.h"
+
+#include <condition_variable>
+#include <deque>
+#include <functional>
+
+#include "MagelightUI_API.h"
+#include "PrismaUI_API.h"
+#include "RisaMenuIntegrationAPI.h"
+
+#undef GetObject
+
+namespace page
+{
+	namespace
+	{
+		using json = nlohmann::json;
+
+		constexpr auto kListener = "vcAction";   // the page calls window.vcAction(json)
+		constexpr auto kReceiver = "vcReceive";  // we call window.vcReceive(json)
+		constexpr auto kSettingsFile = "Data/SKSE/Plugins/VoiceCasting/Page.json";
+
+		enum class Host { None, Magelight, Prisma };
+
+		// ---- Page.json: {"host": "auto" | "magelight" | "prisma" | "off", "menuKey": 0} ----
+		struct Settings
+		{
+			std::string   host = "auto";
+			std::uint32_t menuKey = 0;  // DirectX scan code, 0 = none
+		};
+
+		Settings read_settings()
+		{
+			Settings s;
+			std::ifstream in(kSettingsFile);
+			if (!in) {
+				return s;
+			}
+			try {
+				const auto j = json::parse(in, nullptr, true, true);
+				s.host = j.value("host", s.host);
+				s.menuKey = j.value("menuKey", 0u);
+			} catch (const std::exception& e) {
+				logs::warn("page: {} could not be read ({}); using the defaults", kSettingsFile, e.what());
+			}
+			std::ranges::transform(s.host, s.host.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return s;
+		}
+
+		Settings g_settings;
+		Host     g_host = Host::None;
+
+		const MAGELIGHT_API::MagelightApi1* g_magelight = nullptr;
+		PRISMA_UI_API::IVPrismaUI1*         g_prisma = nullptr;
+		std::uint64_t                       g_view = 0;
+		std::atomic<bool>                   g_ready{ false };
+		std::atomic<bool>                   g_open{ false };
+		std::atomic<bool>                   g_risaOwnsHotkey{ false };
+
+		// ---- posting to the game thread from the hosts' callbacks ----
+		// Magelight calls listeners mid-frame on its render thread, where SKSE's AddTask must not be
+		// called; a thread of our own hands the work over instead (the same for Prisma, to be safe).
+		std::mutex                          g_postLock;
+		std::condition_variable             g_postWake;
+		std::deque<std::function<void()>>   g_posts;
+		std::once_flag                      g_postStarted;
+
+		void post(std::function<void()> a_task)
+		{
+			std::call_once(g_postStarted, [] {
+				std::thread([] {
+					for (;;) {
+						std::function<void()> task;
+						{
+							std::unique_lock lock(g_postLock);
+							g_postWake.wait(lock, [] { return !g_posts.empty(); });
+							task = std::move(g_posts.front());
+							g_posts.pop_front();
+						}
+						SKSE::GetTaskInterface()->AddTask(std::move(task));
+					}
+				}).detach();
+			});
+			{
+				std::scoped_lock lock(g_postLock);
+				g_posts.push_back(std::move(a_task));
+			}
+			g_postWake.notify_one();
+		}
+
+		// game thread
+		void call_page(const json& a_message)
+		{
+			if (!g_view || !g_ready) {
+				return;
+			}
+			const auto text = a_message.dump(-1, ' ', false, json::error_handler_t::replace);
+			if (g_host == Host::Magelight) {
+				g_magelight->InteropCall(g_view, kReceiver, text.c_str());
+			} else if (g_host == Host::Prisma) {
+				g_prisma->InteropCall(g_view, kReceiver, text.c_str());
+			}
+		}
+
+		// ---- to Papyrus: one request per mod event, its fields kept here (VoiceCastingNative.PageArg) ----
+		std::mutex                                            g_argLock;
+		std::map<std::int32_t, std::vector<std::string>>      g_args;
+		std::int32_t                                          g_nextRequest = 1;
+
+		void to_papyrus(const std::string& a_action, std::vector<std::string> a_args)
+		{
+			std::int32_t id;
+			{
+				std::scoped_lock lock(g_argLock);
+				id = g_nextRequest++;
+				g_args[id] = std::move(a_args);
+				while (g_args.size() > 64) {
+					g_args.erase(g_args.begin());
+				}
+			}
+			SKSE::ModCallbackEvent event{ "VoiceCasting_Page", a_action.c_str(), static_cast<float>(id), nullptr };
+			SKSE::GetModCallbackEventSource()->SendEvent(&event);
+		}
+
+		// ---- the add-ons' pages, served here ----
+		void send_addon(std::int32_t a_page, const std::string& a_message = {})
+		{
+			const auto titles = api::menu_pages();
+			json       out{ { "kind", "addons" }, { "pages", titles }, { "page", a_page }, { "message", a_message } };
+			json       rows = json::array();
+			if (a_page >= 0 && a_page < static_cast<std::int32_t>(titles.size())) {
+				for (const auto& o : api::menu_build(a_page)) {
+					rows.push_back({ { "type", o.type }, { "label", o.label }, { "value", o.value }, { "extra", o.extra }, { "help", o.help } });
+				}
+			}
+			out["rows"] = std::move(rows);
+			call_page(out);
+		}
+
+		std::string as_text(const json& a_value)
+		{
+			if (a_value.is_string()) {
+				return a_value.get<std::string>();
+			}
+			if (a_value.is_boolean()) {
+				return a_value.get<bool>() ? "1" : "0";
+			}
+			if (a_value.is_number_integer()) {
+				return std::to_string(a_value.get<std::int64_t>());
+			}
+			if (a_value.is_number()) {
+				return std::format("{}", a_value.get<double>());
+			}
+			return {};
+		}
+
+		// game thread
+		void handle(const std::string& a_text)
+		{
+			json j;
+			try {
+				j = json::parse(a_text);
+			} catch (...) {
+				return;
+			}
+			const auto action = j.value("a", std::string{});
+			if (action == "close") {
+				close();
+			} else if (action == "addon") {
+				const auto pageIndex = j.value("page", 0);
+				if (j.contains("option")) {
+					const auto reply = api::menu_change(pageIndex, j.value("option", 0), as_text(j.value("value", json{})));
+					send_addon(pageIndex, reply);
+				} else {
+					send_addon(pageIndex);
+				}
+			} else if (!action.empty()) {
+				// everything else is Papyrus's: settings, the Grimoire, binding
+				std::vector<std::string> args;
+				for (const auto& v : j.value("args", json::array())) {
+					args.push_back(as_text(v));
+				}
+				to_papyrus(action, std::move(args));
+			}
+		}
+
+		void on_action(const char* a_argument)
+		{
+			std::string text = a_argument ? a_argument : "";
+			if (text.size() > 8192) {
+				return;
+			}
+			post([text] { handle(text); });
+		}
+
+		void on_magelight_dom_ready(MAGELIGHT_API::ViewId a_view)
+		{
+			post([a_view] {
+				if (a_view != g_view) {
+					return;
+				}
+				g_magelight->RegisterJSListener(g_view, kListener, &on_action);
+				g_ready = true;
+				logs::info("page: ready (Magelight UI)");
+			});
+		}
+
+		void on_prisma_dom_ready(PrismaView a_view)
+		{
+			post([a_view] {
+				if (a_view != g_view) {
+					return;
+				}
+				g_prisma->RegisterJSListener(g_view, kListener, &on_action);
+				g_ready = true;
+				logs::info("page: ready (Prisma UI)");
+			});
+		}
+
+		// Escape, the toggle key, a load: Magelight left UI mode (game thread)
+		void on_magelight_exit(MAGELIGHT_API::ViewId a_view)
+		{
+			if (a_view != g_view || !g_open) {
+				return;
+			}
+			g_open = false;
+			g_magelight->ShowView(g_view, false);
+			to_papyrus("closed", {});
+		}
+
+		std::string data_path(const char* a_relative)
+		{
+			wchar_t cwd[MAX_PATH]{};
+			const DWORD length = ::GetCurrentDirectoryW(MAX_PATH, cwd);
+			if (!length || length >= MAX_PATH) {
+				return {};
+			}
+			std::filesystem::path full(std::wstring(cwd, length));
+			full /= a_relative;
+			const auto u8 = full.u8string();
+			return std::string(u8.begin(), u8.end());
+		}
+
+		// ---- Risa's All In One Menu ----
+		namespace R = RisaMenuIntegrationAPI;
+
+		bool risa_open(void*)
+		{
+			open();
+			return g_host != Host::None;
+		}
+		void risa_close(void*) { close(); }
+		bool risa_is_open(void*) { return g_open; }
+		void risa_hotkey(void*, bool a_enabled) { g_risaOwnsHotkey = !a_enabled; }
+
+		// ---- the optional hotkey ----
+		class InputSink : public RE::BSTEventSink<RE::InputEvent*>
+		{
+		public:
+			RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_event, RE::BSTEventSource<RE::InputEvent*>*) override
+			{
+				if (g_settings.menuKey == 0 || g_risaOwnsHotkey) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				for (auto* e = a_event ? *a_event : nullptr; e; e = e->next) {
+					auto* button = e->AsButtonEvent();
+					if (!button || button->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != g_settings.menuKey) {
+						continue;
+					}
+					if (g_open) {
+						close();
+					} else if (auto* ui = RE::UI::GetSingleton(); ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::Console::MENU_NAME)) {
+						open();
+					}
+				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+		};
+	}
+
+	void on_post_load()
+	{
+		g_settings = read_settings();
+		if (g_settings.host == "off") {
+			return;
+		}
+		auto* module = ::GetModuleHandleW(L"RisaAllInOneMenu.dll");
+		if (!module) {
+			logs::info("page: Risa's All In One Menu not installed");
+			return;
+		}
+		const auto getInterface = reinterpret_cast<R::GetInterfaceFn>(::GetProcAddress(module, "RisaAllInOneMenu_GetIntegrationAPI"));
+		const auto* risa = getInterface ? getInterface(R::kInterfaceVersion) : nullptr;
+		if (!risa || !risa->RegisterMenu) {
+			logs::warn("page: Risa's All In One Menu has no integration API");
+			return;
+		}
+		static std::string hotkey = g_settings.menuKey ? std::format("DirectX key {} (Page.json)", g_settings.menuKey) : "None (menuKey in Page.json)";
+		R::MenuRegistrationV1 reg{};
+		reg.menuId = "Darkon47.VoiceCasting";
+		reg.displayName = "Voice Casting";
+		reg.iconCodepoint = 0xf130;  // fa-microphone
+		reg.nativeHotkeyLabel = hotkey.c_str();
+		reg.OpenMenu = &risa_open;
+		reg.CloseMenu = &risa_close;
+		reg.IsMenuOpen = &risa_is_open;
+		reg.SetHotkeyEnabled = &risa_hotkey;
+		logs::info("page: Risa's All In One Menu registration {}", static_cast<std::uint32_t>(risa->RegisterMenu(&reg)));
+	}
+
+	void on_post_post_load()
+	{
+		if (g_settings.host == "off") {
+			logs::info("page: switched off in Page.json");
+			return;
+		}
+		const auto* magelight = MAGELIGHT_API::RequestApi(MAGELIGHT_API::kApiVersion1);
+		auto*       prisma = static_cast<PRISMA_UI_API::IVPrismaUI1*>(PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1));
+		const bool  wantPrisma = g_settings.host == "prisma";
+		if (magelight && !(wantPrisma && prisma)) {
+			g_magelight = magelight;
+			g_host = Host::Magelight;
+		} else if (prisma) {
+			g_prisma = prisma;
+			g_host = Host::Prisma;
+		}
+		logs::info("page: {} (Magelight UI {}, Prisma UI {})", g_host == Host::Magelight ? "on Magelight UI" : g_host == Host::Prisma ? "on Prisma UI" : "no host: the MCM only",
+			magelight ? magelight->hostVersion : "not installed", prisma ? "installed" : "not installed");
+	}
+
+	void on_data_loaded()
+	{
+		static InputSink input;
+		if (auto* devices = RE::BSInputDeviceManager::GetSingleton(); devices && g_host != Host::None) {
+			devices->AddEventSink(&input);
+		}
+		if (g_host == Host::Magelight) {
+			const auto path = data_path("Data\\Magelight\\VoiceCasting\\index.html");
+			g_view = g_magelight->CreateView(path.c_str(), 0, 0, 0, 0, &on_magelight_dom_ready, false, false);
+			g_magelight->SetUIModeExitCallback(&on_magelight_exit);
+		} else if (g_host == Host::Prisma) {
+			g_view = g_prisma->CreateView("VoiceCasting/index.html", &on_prisma_dom_ready);
+			if (g_view) {
+				g_prisma->Hide(g_view);
+			}
+		}
+		if (g_host != Host::None && !g_view) {
+			logs::warn("page: the view could not be created");
+			g_host = Host::None;
+		}
+	}
+
+	void open()
+	{
+		post([] {
+			if (g_host == Host::None || !g_view) {
+				RE::SendHUDMessage::ShowHUDMessage("Voice Casting: this page needs Magelight UI or Prisma UI. The MCM has every setting.");
+				return;
+			}
+			if (g_open) {
+				return;
+			}
+			if (g_host == Host::Magelight) {
+				if (g_magelight->IsUIModeActive()) {
+					return;  // another Magelight page holds the screen
+				}
+				g_magelight->ShowView(g_view, true);
+				g_magelight->EnterUIMode(g_view);
+			} else {
+				if (g_prisma->HasAnyActiveFocus()) {
+					return;
+				}
+				g_prisma->Show(g_view);
+				if (!g_prisma->Focus(g_view, true, false)) {
+					g_prisma->Hide(g_view);
+					return;
+				}
+			}
+			g_open = true;
+			call_page({ { "kind", "opened" } });
+			to_papyrus("opened", {});
+		});
+	}
+
+	void close()
+	{
+		post([] {
+			if (!g_open) {
+				return;
+			}
+			g_open = false;
+			if (g_host == Host::Magelight) {
+				g_magelight->ExitUIMode();
+				g_magelight->ShowView(g_view, false);
+			} else if (g_host == Host::Prisma) {
+				g_prisma->Unfocus(g_view);
+				g_prisma->Hide(g_view);
+			}
+			to_papyrus("closed", {});
+		});
+	}
+
+	bool is_open() { return g_open; }
+
+	void event(const std::string& a_kind, const std::string& a_text)
+	{
+		post([kind = a_kind, text = a_text] { call_page({ { "kind", kind }, { "text", text } }); });
+	}
+
+	void list(const std::string& a_kind, const std::vector<std::string>& a_lines)
+	{
+		post([kind = a_kind, lines = a_lines] { call_page({ { "kind", kind }, { "lines", lines } }); });
+	}
+
+	std::vector<std::string> args(std::int32_t a_request)
+	{
+		std::scoped_lock lock(g_argLock);
+		const auto       it = g_args.find(a_request);
+		return it == g_args.end() ? std::vector<std::string>{} : it->second;
+	}
+}

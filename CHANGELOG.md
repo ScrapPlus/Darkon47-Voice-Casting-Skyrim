@@ -1,4 +1,25 @@
-# Voice Casting changelog: 0.8.5 to 0.10.4
+# Voice Casting changelog: 0.8.5 to 0.11.0
+
+## 0.11.0
+- **See every phrase bound to a spell.** The Grimoire page now lists each of your phrases under
+  its spell, and the Shouts and Powers list does the same for shouts and powers.
+- **Edit a spell's phrases from the menu, with the game paused.** Select a spell in the Grimoire
+  (or a shout or power) to open its page: its incantation, a switch for the incantation, a switch
+  for voice-casting it at all, each of your phrases with Remove, and three ways to add one:
+  - **Type it**: bound at once, nothing to say.
+  - **Say it** (your own words, or a chant of syllables): listening starts right away with the menu
+    still open, so the game stays paused. Say it, then again to confirm; the "Listening" row shows
+    how it went. Before, the menu had to be closed first.
+- **Optional settings page for Magelight UI or Prisma UI.** The MCM stays and still has every
+  setting. With Magelight UI (or else Prisma UI) installed, the same settings, the Grimoire, the
+  shouts and powers and the add-ons' pages are also on a page of their own, opened from Risa's All
+  In One Menu ("Voice Casting") or a key of your choice. Both change the same settings. Phrases you
+  say there show what was heard as you speak. Neither host is needed: without one, nothing changes.
+  - SKSE\Plugins\VoiceCasting\Page.json: `host` ("auto", "magelight", "prisma" or "off") and
+    `menuKey` (a DirectX key code, 0 for none).
+- For add-on authors: two more row types for settings pages, "info" (a read-only line) and
+  "button" (asks a question first when its extra holds one). Older Voice Casting draws them as
+  plain rows.
 
 ## 0.10.4
 - **Shout words with accented letters work properly.** A word a mod spells with an accent or

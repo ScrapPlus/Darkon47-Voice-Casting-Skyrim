@@ -1347,3 +1347,47 @@ Offline it still matched "fus ro dah", but showed wrong. `clean` now maps two-by
 U+00C0..017F (Latin-1 and Latin Extended-A: accents, macrons) and Windows-1252 bytes 0xC0..0xFF to
 plain letters; longer UTF-8 characters and symbols become spaces. native/build.ps1 finds CommonLib
 and vcpkg three folders up from itself, so the workspace can change drives.
+
+## 48. 0.11.0: phrases in the Grimoire, binding in menus, the Magelight / Prisma UI page
+
+**Every phrase on show.** The Grimoire lists each bound phrase as a greyed row under its spell
+(the column split counts them); the Shouts and Powers list does the same. Spell rows are now text
+options: selecting one opens the **editor** (VC_MCM.BuildEditor), drawn in place of the Grimoire's
+list, or of the shouts list in that page's right column: incantation (shown spelling), "Its
+incantation casts it" (SetIncantationOff), "Voice-cast this spell" (Deregister / Reregister, greyed
+while a mod holds it), shouts' "Answers the voice" (SetVoiceOff), each phrase with Remove (one
+phrase: VC_Core.RemoveBinding), "Type it" (VC_Core.BindTyped: TidyPhrase, BindProblem, AddBinding),
+"Say it" for words or a chant, and a status row.
+
+**Binding with menus open.** RequestBind no longer waits for the menus to close: recog's capture
+opens the microphone by itself (listen.cpp `should_pause` only gates listening), so the game stays
+paused. CaptureNext times out with WaitMenuMode (Utility.Wait never returns in a menu). Prompts are
+notifications outside menus and always VC_Core.BindStatus(key) (the editor's row; SkyUI can't redraw
+itself from an event) and PageEvent("bind", "listening|done|key|text") for the page.
+
+**VC_Settings** holds the actions both menus share and returns their messages: SkyUI's ShowMessage
+waits for the MCM and would hang when the other page calls it.
+
+**The page** (native/src/page.cpp, page/index.html, VC_Page.psc), optional, beside the MCM.
+- Host: Magelight UI API v1 (CreateView of an absolute Data\Magelight\VoiceCasting\index.html path,
+  RegisterJSListener, InteropCall, EnterUIMode / ExitUIMode, SetUIModeExitCallback) when
+  Magelight.dll answers, else Prisma UI V1 (Data\PrismaUI\views\VoiceCasting, Focus with pause).
+  Page.json `host` picks or switches it off; `menuKey` a hotkey. Risa's All In One Menu
+  registration (Darkon47.VoiceCasting, fa-microphone) in kPostLoad.
+- Threads: host callbacks only queue; a thread of our own hands them to SKSE's AddTask (Magelight
+  forbids AddTask inside its frame). Everything touching a host runs as a task.
+- JS -> game: window.vcAction({a, args}). "close" and "addon" (api::menu_build / menu_change,
+  served directly) stay in C++; the rest go to Papyrus as the mod event "VoiceCasting_Page"
+  (strArg the action, numArg a request id; VoiceCastingNative.PageArgs gives its fields, kept for
+  the last 64 requests). VC_Core.OnPage -> VC_Page.Handle.
+- Game -> JS: PageEvent(kind, text), PageList(kind, lines) -> window.vcReceive({kind, text|lines}).
+  Settings as "global|<form>|<value>" (VoiceCasting.esp globals 0x803-0x81F) and
+  "mod|<id>|<value>" (MCM Helper's settings, via MCM.GetModSetting*); Grimoire and shouts lines
+  tab-separated with the phrases last.
+- The settings tabs are drawn from the MCM's own config.json, shipped as config.js beside
+  index.html (build.ps1), so the two menus can't drift. Writes go through the same globals and
+  MCM Helper settings, then the config's action function (VC_Page.Call, VC_Settings).
+- The add-on row types gained "info" and "button" (menu_change sends "select" for it; a question
+  in its extra is asked first, by the MCM and the page alike).
+
+Not yet seen in game: the page on either host, Risa's entry, binding with the menu open.

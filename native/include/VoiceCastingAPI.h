@@ -190,8 +190,9 @@ namespace VoiceCastingAPI
 		//             index for a menu, the text for an input, the colour as a number)
 		//   "select"  the player clicked a "text" option (a button): "option" is its id
 		// After a change or select the page is drawn again, so "build" is your one place to say
-		// what it shows. Set the context's "message" to show the player a message box. These
-		// calls come on the script thread while the game is paused in the menu, not the main thread.
+		// what it shows. Set the context's "message" to show the player a message box. From the MCM
+		// these calls come on the script thread while the game is paused in the menu; from the
+		// Magelight / Prisma UI page (0.11.0) on the main thread. Don't rely on either.
 		// False: a null hook, or this owner already has a page with this title.
 		bool (*AddMenuPage)(const char* a_owner, const char* a_title, Hook a_hook, void* a_user);
 		bool (*RemoveMenuPage)(const char* a_owner, const char* a_title);
@@ -207,8 +208,12 @@ namespace VoiceCastingAPI
 		//   "color"   0xRRGGBB as a number    -
 		//   "empty"   -                       -                    (a blank row)
 		//   "column"  -                       -                    (what follows goes in the right column)
+		//   "info"    shown at the right      -                    (0.11.0: read-only, greyed out)
+		//   "button"  shown at the right      a question, or ""    (0.11.0: "select"; with a question
+		//                                                           it is asked first, Yes / Cancel)
 		// a_id names the option in "change" and "select"; a_help is shown at the bottom of the menu.
-		// A page holds about 120 options.
+		// A page holds about 120 options. Voice Casting before 0.11.0 draws "info" and "button" as "text".
+		// The same rows are drawn by the MCM and, since 0.11.0, by the Magelight / Prisma UI page.
 		bool (*MenuOption)(Context* a_page, const char* a_type, const char* a_id, const char* a_label, const char* a_value, const char* a_extra, const char* a_help);
 
 		// Text on the player's screen. a_where: "notification" (the corner messages) or "subtitle"

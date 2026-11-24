@@ -3,3 +3,4 @@ native/package/
 *.dll
 *.pdb
 *.zip
+page/config.js

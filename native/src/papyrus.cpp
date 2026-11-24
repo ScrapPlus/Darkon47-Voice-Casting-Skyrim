@@ -4,6 +4,7 @@
 #include "describe.h"
 #include "incant.h"
 #include "listen.h"
+#include "page.h"
 #include "table.h"
 
 namespace papyrus
@@ -444,10 +445,45 @@ namespace papyrus
 		{
 			return static_cast<std::int32_t>(hearing::spell_signature());
 		}
+
+		// ---- 0.11.0: the Magelight / Prisma UI page (page.cpp, VC_Page.psc) ----
+		void PageEvent(RE::StaticFunctionTag*, RE::BSFixedString a_kind, RE::BSFixedString a_text)
+		{
+			page::event(a_kind.c_str() ? a_kind.c_str() : "", a_text.c_str() ? a_text.c_str() : "");
+		}
+
+		void PageList(RE::StaticFunctionTag*, RE::BSFixedString a_kind, std::vector<RE::BSFixedString> a_lines)
+		{
+			std::vector<std::string> lines;
+			lines.reserve(a_lines.size());
+			for (const auto& l : a_lines) {
+				lines.emplace_back(l.c_str() ? l.c_str() : "");
+			}
+			page::list(a_kind.c_str() ? a_kind.c_str() : "", lines);
+		}
+
+		std::vector<RE::BSFixedString> PageArgs(RE::StaticFunctionTag*, std::int32_t a_request)
+		{
+			std::vector<RE::BSFixedString> out;
+			for (const auto& a : page::args(a_request)) {
+				out.emplace_back(a);
+			}
+			return out;
+		}
+
+		void OpenPage(RE::StaticFunctionTag*) { page::open(); }
+		void ClosePage(RE::StaticFunctionTag*) { page::close(); }
+		bool IsPageOpen(RE::StaticFunctionTag*) { return page::is_open(); }
 	}
 
 	bool register_functions(RE::BSScript::IVirtualMachine* a_vm)
 	{
+		a_vm->RegisterFunction("PageEvent", kScript, PageEvent);
+		a_vm->RegisterFunction("PageList", kScript, PageList);
+		a_vm->RegisterFunction("PageArgs", kScript, PageArgs);
+		a_vm->RegisterFunction("OpenPage", kScript, OpenPage);
+		a_vm->RegisterFunction("ClosePage", kScript, ClosePage);
+		a_vm->RegisterFunction("IsPageOpen", kScript, IsPageOpen);
 		a_vm->RegisterFunction("GetVersion", kScript, GetVersion);
 		a_vm->RegisterFunction("LoadTable", kScript, LoadTable);
 		a_vm->RegisterFunction("TableSize", kScript, TableSize);

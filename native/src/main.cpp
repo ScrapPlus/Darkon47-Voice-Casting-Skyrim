@@ -2,15 +2,20 @@
 #include "describe.h"
 #include "incant.h"
 #include "listen.h"
+#include "page.h"
 #include "papyrus.h"
 
 namespace
 {
 	void on_message(SKSE::MessagingInterface::Message* a_msg)
 	{
+		if (a_msg->type == SKSE::MessagingInterface::kPostLoad) {
+			page::on_post_load();
+		}
 		if (a_msg->type == SKSE::MessagingInterface::kPostPostLoad) {
 			// every plugin has loaded and registered its listeners: hand out the API
 			api::send_interface();
+			page::on_post_post_load();
 		}
 		if (a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
 			describe::on_data_loaded();
@@ -20,6 +25,7 @@ namespace
 			// every spell tome's spell has its incantation before any save loads (Papyrus adds the
 			// player's own after a load)
 			incant::build(incant::length_mode(), false);
+			page::on_data_loaded();
 		}
 	}
 }

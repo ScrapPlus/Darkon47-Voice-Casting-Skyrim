@@ -106,3 +106,14 @@ Bool Function SetVoiceOff(String asKey, Bool abOff) Global Native
 ; for, shown or looked up (all characters; undo with False)
 Bool Function SetIncantationOff(Spell akSpell, Bool abOff) Global Native
 Bool Function IsIncantationOff(Spell akSpell) Global Native
+
+; ---- 0.11.0: the Magelight / Prisma UI page (VC_Page) ----
+; to the page: one message (kinds "message", "bind", "state") or one list ("settings", "grimoire", "shouts")
+Function PageEvent(String asKind, String asText) Global Native
+Function PageList(String asKind, String[] asLines) Global Native
+; the fields of the page's request aiRequest (the "VoiceCasting_Page" mod event's numArg)
+String[] Function PageArgs(Int aiRequest) Global Native
+; open or close the page; nothing happens without Magelight UI or Prisma UI
+Function OpenPage() Global Native
+Function ClosePage() Global Native
+Bool Function IsPageOpen() Global Native

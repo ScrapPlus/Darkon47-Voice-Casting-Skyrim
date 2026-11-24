@@ -452,7 +452,7 @@ namespace vcsub
 	inline void access_rows(Context* a_page, const Access& a_access, const std::string& a_id, const std::string& a_what)
 	{
 		const auto choices = [](std::vector<std::string>& a_keys, const std::vector<std::pair<std::string, std::string>>& a_named) {
-			std::string extra = "(choose)";
+			std::string extra = "(cancel)";
 			a_keys.clear();
 			for (const auto& [key, name] : a_named) {
 				if (a_keys.size() >= 110) {
@@ -480,39 +480,49 @@ namespace vcsub
 		const auto carriedExtra = choices(menuCarried, carried);
 		const auto wornExtra = choices(menuWorn, worn);
 		const auto perkExtra = choices(menuPerks, perks);
-		const auto listed = [&](const std::vector<std::string>& a_keys, const char* a_prefix, const char* a_label) {
+		// what is set shows under its menu, each a button that removes it
+		const auto listed = [&](const std::vector<std::string>& a_keys, const char* a_prefix) {
 			for (std::size_t i = 0; i < a_keys.size(); ++i) {
-				option(a_page, "text", std::format("{}{}", a_prefix, i), a_label, name_of_key(a_keys[i]), "", "Select to remove it.");
+				option(a_page, "button", std::format("{}{}", a_prefix, i), "      " + name_of_key(a_keys[i]), "Remove", "", "Select to take it off this list.");
 			}
 		};
 
+		const auto now = a_access.state(a_id);
 		option(a_page, "header", "", "Who can use it");
+		option(a_page, "info", "", "Right now", now.empty() ? "everyone" : now == "while held" ? "yes, while you hold it" : now == "learned" ? "learned" : now,
+			"With nothing set below, every character can use it. Each item or perk you add here limits it to characters who have it.");
 		if (a_access.gated()) {
-			option(a_page, "text", "acc.known", "Learned by this character", learned.contains(a_id) ? "Yes" : "No", "",
-				"With anything below set, a character needs to have learned it, or to hold what lets them use it. Select to learn or forget it by hand.");
+			option(a_page, "button", "acc.known", "This character has learned it", learned.contains(a_id) ? "Yes" : "No", "",
+				"Select to teach it to this character, or to make them forget it, by hand.");
 		}
-		option(a_page, "menu", "acc.teach", "Learned for good from an item", "(choose)", carriedExtra,
-			"Pick an item you carry: the first time a character gets that item, they learn this " + a_what + " for good. Once any such item, perk or held item is set, characters without it can't use it.");
-		listed(a_access.learnFrom, "acc.unteach.", "   learned from");
-		option(a_page, "menu", "acc.teachperk", "Learned for good from a perk", "(choose)", perkExtra,
+		option(a_page, "menu", "acc.teach", "Learned for good on first getting...", "(add an item)", carriedExtra,
+			"The first time a character gets this item, they learn this " + a_what + " for good. The list is what you carry now.");
+		listed(a_access.learnFrom, "acc.unteach.");
+		option(a_page, "menu", "acc.teachperk", "Learned for good on taking the perk...", "(add a perk)", perkExtra,
 			"A character who takes this perk learns this " + a_what + " for good, even if the perk is later removed.");
-		listed(a_access.learnFromPerk, "acc.unteachperk.", "   learned from the perk");
-		option(a_page, "menu", "acc.usecarry", "Usable while carrying", "(choose)", carriedExtra, "Usable only while this item is in your inventory (unless learned for good).");
-		listed(a_access.useCarried, "acc.unusecarry.", "   while carrying");
-		option(a_page, "menu", "acc.useworn", "Usable while wearing", "(choose)", wornExtra, "Usable only while this is worn (unless learned for good).");
-		listed(a_access.useWorn, "acc.unuseworn.", "   while wearing");
-		option(a_page, "menu", "acc.useperk", "Usable while I have the perk", "(choose)", perkExtra, "Usable only while you have this perk (unless learned for good).");
-		listed(a_access.usePerk, "acc.unuseperk.", "   with the perk");
+		listed(a_access.learnFromPerk, "acc.unteachperk.");
+		option(a_page, "menu", "acc.usecarry", "Usable only while carrying...", "(add an item)", carriedExtra,
+			"Usable while this item is in the inventory, unless learned for good.");
+		listed(a_access.useCarried, "acc.unusecarry.");
+		option(a_page, "menu", "acc.useworn", "Usable only while wearing...", "(add an item)", wornExtra,
+			"Usable while this is worn, unless learned for good. The list is what you are wearing now.");
+		listed(a_access.useWorn, "acc.unuseworn.");
+		option(a_page, "menu", "acc.useperk", "Usable only with the perk...", "(add a perk)", perkExtra,
+			"Usable while the character has this perk, unless learned for good.");
+		listed(a_access.usePerk, "acc.unuseperk.");
 		const auto bar = perkExtra.find('|');
-		option(a_page, "menu", "acc.perk", "Needs the perk", a_access.needsPerk.empty() ? "(none)" : name_of_key(a_access.needsPerk), "(none)" + (bar == std::string::npos ? std::string{} : perkExtra.substr(bar)),
-			"Only a character with this perk can use it. The list is the perks you have now.");
-		option(a_page, "header", "", "Applies by itself");
-		option(a_page, "menu", "acc.worn", "Automatic while I wear", "(choose)", wornExtra, "Pick something you are wearing: while it is worn, this " + a_what + " applies to every voice cast by itself.");
-		listed(a_access.autoWorn, "acc.unworn.", "   while wearing");
-		option(a_page, "menu", "acc.carry", "Automatic while I carry", "(choose)", carriedExtra, "Pick something you carry: while it is in your inventory, this " + a_what + " applies to every voice cast by itself.");
-		listed(a_access.autoCarried, "acc.uncarry.", "   while carrying");
-		option(a_page, "menu", "acc.autoperk", "Automatic with the perk", "(choose)", perkExtra, "While you have this perk, this " + a_what + " applies to every voice cast by itself.");
-		listed(a_access.autoPerk, "acc.unautoperk.", "   with the perk");
+		option(a_page, "menu", "acc.perk", "Always needs the perk", a_access.needsPerk.empty() ? "(none)" : name_of_key(a_access.needsPerk), "(none)" + (bar == std::string::npos ? std::string{} : perkExtra.substr(bar)),
+			"On top of everything above: without this perk it can't be used at all. The list is the perks you have now.");
+		option(a_page, "header", "", "Applies by itself (without saying it)");
+		option(a_page, "menu", "acc.worn", "To every cast while wearing...", "(add an item)", wornExtra,
+			"While this is worn, this " + a_what + " applies to every voice cast by itself.");
+		listed(a_access.autoWorn, "acc.unworn.");
+		option(a_page, "menu", "acc.carry", "To every cast while carrying...", "(add an item)", carriedExtra,
+			"While this is in the inventory, this " + a_what + " applies to every voice cast by itself.");
+		listed(a_access.autoCarried, "acc.uncarry.");
+		option(a_page, "menu", "acc.autoperk", "To every cast with the perk...", "(add a perk)", perkExtra,
+			"While the character has this perk, this " + a_what + " applies to every voice cast by itself.");
+		listed(a_access.autoPerk, "acc.unautoperk.");
 	}
 
 	// a change to one of those rows; false when a_option is not one of them
