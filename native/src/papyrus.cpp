@@ -6,6 +6,7 @@
 #include "listen.h"
 #include "page.h"
 #include "table.h"
+#include "train.h"
 
 namespace papyrus
 {
@@ -148,6 +149,29 @@ namespace papyrus
 		bool IsIncantationOff(RE::StaticFunctionTag*, RE::SpellItem* a_spell)
 		{
 			return api::incantation_off(a_spell);
+		}
+
+		// ---- 0.11.3: voice training (train.cpp) ----
+		RE::BSFixedString TrainStart(RE::StaticFunctionTag*, RE::BSFixedString a_mode, std::int32_t a_reps, bool a_adapt)
+		{
+			return training::start(a_mode.c_str() ? a_mode.c_str() : "all", a_reps, a_adapt, false);
+		}
+		void TrainNext(RE::StaticFunctionTag*) { training::next(); }
+		void TrainAgain(RE::StaticFunctionTag*) { training::again(); }
+		void TrainStop(RE::StaticFunctionTag*) { training::stop(); }
+		bool IsTraining(RE::StaticFunctionTag*) { return training::active(); }
+		RE::BSFixedString TrainStatus(RE::StaticFunctionTag*) { return training::status(); }
+		std::vector<RE::BSFixedString> TrainResults(RE::StaticFunctionTag*)
+		{
+			std::vector<RE::BSFixedString> out;
+			for (const auto& line : training::results()) {
+				out.emplace_back(line);
+			}
+			return out;
+		}
+		void BindTrial(RE::StaticFunctionTag*, RE::BSFixedString a_feedback)
+		{
+			training::bind_trial(a_feedback.c_str() ? a_feedback.c_str() : "");
 		}
 
 		// 0.11.1: a spell not cast by its name
@@ -528,6 +552,14 @@ namespace papyrus
 		a_vm->RegisterFunction("IsIncantationOff", kScript, IsIncantationOff);
 		a_vm->RegisterFunction("SetNameOff", kScript, SetNameOff);
 		a_vm->RegisterFunction("IsNameOff", kScript, IsNameOff);
+		a_vm->RegisterFunction("TrainStart", kScript, TrainStart);
+		a_vm->RegisterFunction("TrainNext", kScript, TrainNext);
+		a_vm->RegisterFunction("TrainAgain", kScript, TrainAgain);
+		a_vm->RegisterFunction("TrainStop", kScript, TrainStop);
+		a_vm->RegisterFunction("IsTraining", kScript, IsTraining);
+		a_vm->RegisterFunction("TrainStatus", kScript, TrainStatus);
+		a_vm->RegisterFunction("TrainResults", kScript, TrainResults);
+		a_vm->RegisterFunction("BindTrial", kScript, BindTrial);
 		a_vm->RegisterFunction("SetModifierHold", kApiScript, SetModifierHold);
 
 		a_vm->RegisterFunction("GetApiVersion", kApiScript, GetApiVersion);

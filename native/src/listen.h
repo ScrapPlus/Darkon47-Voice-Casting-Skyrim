@@ -58,6 +58,24 @@ namespace hearing
 	// the recogniser's engine, microphone, state and what it last heard, for the MCM
 	std::string status();
 
+	// 0.11.3, training (train.cpp). Everything the recogniser listens for that casts something, as
+	// in play: kind "incantation" or "name" (a spell's own), "phrase" (the player's), "shout" or
+	// "power" (their words or names). words: ordinary words, whose pronunciation Windows knows (not
+	// an incantation's syllables or the dragon language), so Windows may adapt from them. Game thread.
+	struct Spoken
+	{
+		std::string key;
+		std::string text;
+		std::string label;  // the spell, shout or power it casts
+		std::string kind;
+		bool        words = false;
+	};
+	std::vector<Spoken> spoken();
+	// what a key casts, by name ("" when unknown). Game thread.
+	std::string label_of(const std::string& a_key);
+	// recog::trial, with the recogniser started
+	void trial(bool a_on, const std::string& a_feedback, unsigned a_timeout_ms);
+
 	// A voice cast with metamagic casts a shaped copy of its spell (listen.cpp, shaped). For scripts
 	// that cast a second spell on its behalf: a_other with the multipliers of a_cast when a_cast is
 	// such a copy, else a_other. Any thread.

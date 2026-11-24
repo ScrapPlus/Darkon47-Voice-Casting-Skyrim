@@ -1,6 +1,7 @@
 #include "page.h"
 
 #include "api.h"
+#include "train.h"
 
 #include <condition_variable>
 #include <deque>
@@ -186,6 +187,24 @@ namespace page
 			}
 			if (action == "close") {
 				close();
+			} else if (action == "train") {
+				// 0.11.3: voice training, served here (train.cpp)
+				const auto what = j.value("do", std::string{});
+				if (what == "start") {
+					const auto reply = training::start(j.value("mode", std::string("all")), j.value("reps", 2), j.value("adapt", true), true, j.value("key", std::string{}),
+						j.value("text", std::string{}));
+					if (!reply.empty()) {
+						call_page({ { "kind", "message" }, { "text", reply } });
+					}
+				} else if (what == "next") {
+					training::next();
+				} else if (what == "again") {
+					training::again();
+				} else if (what == "stop") {
+					training::stop();
+				} else {
+					training::push();
+				}
 			} else if (action == "addon") {
 				const auto pageIndex = j.value("page", 0);
 				if (j.contains("option")) {
@@ -245,6 +264,7 @@ namespace page
 			}
 			g_open = false;
 			g_magelight->ShowView(g_view, false);
+			training::stop();
 			to_papyrus("closed", {});
 		}
 
@@ -416,11 +436,17 @@ namespace page
 				g_prisma->Unfocus(g_view);
 				g_prisma->Hide(g_view);
 			}
+			training::stop();
 			to_papyrus("closed", {});
 		});
 	}
 
 	bool is_open() { return g_open; }
+
+	void send(nlohmann::json a_message)
+	{
+		post([message = std::move(a_message)] { call_page(message); });
+	}
 
 	void event(const std::string& a_kind, const std::string& a_text)
 	{

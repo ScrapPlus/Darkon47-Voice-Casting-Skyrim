@@ -99,6 +99,7 @@ namespace recog
 		kAfterEarly,  // the finished recognition of a phrase that already fired early (for logs and tests)
 		kCapture,     // what was said while capturing a phrase to bind (capture())
 		kHint,        // a running guess that begins with modifier words: Heard::modifiers is those so far
+		kTrial,       // 0.11.3: what a trial heard (trial()): matched as in play, never cast; text "" when nothing was
 	};
 
 	struct Heard
@@ -115,6 +116,8 @@ namespace recog
 		std::string              recitation;  // a recitation's id when what was heard was its chunks, not a spell
 		std::vector<int>         chunks;      // those chunks' numbers, in the order heard
 		bool                     modifiers_only = false;  // nothing but modifier words was said (Options::modifier_alone)
+		bool                     adapted = false;         // kTrial: Windows took the trial's feedback text (it adapts to the voice)
+		bool                     timed_out = false;       // kTrial: nothing at all was said before the trial's time ran out
 	};
 
 	using HeardFn = std::function<void(const Heard&)>;
@@ -144,6 +147,14 @@ namespace recog
 		kChant = 2,  // free syllables: "zu ra ki ba"
 	};
 	void capture(Capture a_mode);
+
+	// 0.11.3, training: the next phrase said is reported once as Kind::kTrial, matched against the
+	// phrase list just as in play (no running guess fires, nothing is cast); with nothing said for
+	// a_timeout_ms, a kTrial with empty text and timed_out. A non-empty a_feedback is handed to Windows
+	// as what was really said (ISpRecoResult2::SetTextFeedback), so its speech profile adapts to the
+	// voice: only for ordinary words, whose pronunciation Windows already has. Opens the microphone
+	// like capture(); ends a capture. trial(false) ends one.
+	void trial(bool a_on, const std::string& a_feedback = {}, unsigned a_timeout_ms = 8000);
 
 	// Waits until a WAV input has been fully read (test tool), or the timeout passes.
 	bool wait_for_end(unsigned a_ms);

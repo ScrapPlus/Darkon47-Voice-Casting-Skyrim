@@ -360,6 +360,28 @@
             "content": []
         },
         {
+            "pageDisplayName": "Voice Training",
+            "content": [
+                { "position": 0, "text": "How training works", "type": "header" },
+                {
+                    "position": 2,
+                    "id": "bTrainAdapt:Training",
+                    "text": "Teach Windows my voice",
+                    "type": "toggle",
+                    "help": "On: for ordinary words (names, your phrases), Windows is told what you really said, so your Windows speech profile adapts to your voice. Off: training only checks how well you are heard. Incantations and dragon words are only checked either way.",
+                    "valueOptions": { "sourceType": "ModSettingBool" }
+                },
+                {
+                    "position": 4,
+                    "id": "iTrainRepeats:Training",
+                    "text": "Say each one",
+                    "type": "enum",
+                    "help": "How many times you say each one. Twice gives Windows more to learn from and shows whether a miss was a one-off.",
+                    "valueOptions": { "options": ["Once", "Twice", "Three times"], "sourceType": "ModSettingInt" }
+                }
+            ]
+        },
+        {
             "pageDisplayName": "Add-ons",
             "content": []
         }

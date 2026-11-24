@@ -147,8 +147,115 @@ Event OnPageReset(String a_page)
         BuildAddons()
     ElseIf a_page == "Shouts and Powers"
         BuildShoutsAndPowers()
+    ElseIf a_page == "Voice Training"
+        BuildTraining()
     EndIf
 EndEvent
+
+; =============================================================================
+; Voice Training page (0.11.3, native/src/train.h): say each thing that casts your spells while the
+; recogniser listens as in play. Rows "VCT_*". The Magelight / Prisma page runs it live; here each
+; try is one step: say it, Refresh, Next.
+; =============================================================================
+
+Bool Function IsTrainState()
+    Return StringUtil.Find(GetState(), "VCT_") == 0
+EndFunction
+
+Function BuildTraining()
+    SetCursorFillMode(TOP_TO_BOTTOM)
+    If !VC_Settings.HasDll()
+        SetCursorPosition(6)
+        AddTextOption("Needs VoiceCasting.dll", "", OPTION_FLAG_DISABLED)
+        Return
+    EndIf
+    SetCursorPosition(6)
+    If VoiceCastingNative.IsTraining()
+        AddHeaderOption("Training")
+        AddTextOptionST("VCT_STATUS", VoiceCastingNative.TrainStatus(), "Refresh")
+        AddTextOptionST("VCT_NEXT", "Next", "")
+        AddTextOptionST("VCT_AGAIN", "Say this one again", "")
+        AddTextOptionST("VCT_STOP", "Stop training", "")
+    Else
+        AddHeaderOption("Start")
+        AddTextOptionST("VCT_ALL", "Everything", "Start")
+        AddTextOptionST("VCT_WORDS", "Names and your phrases", "Start")
+        AddTextOptionST("VCT_INCANT", "Incantations and dragon words", "Start")
+        String last = VoiceCastingNative.TrainStatus()
+        If last != ""
+            AddTextOptionST("VCT_MISSED", "Only what was missed last time", "Start")
+            AddTextOption(last, "", OPTION_FLAG_DISABLED)
+        EndIf
+    EndIf
+    String[] lines = VoiceCastingNative.TrainResults()
+    If lines.Length == 0
+        Return
+    EndIf
+    SetCursorPosition(1)
+    AddHeaderOption("Heard right / tries")
+    Int i = 0
+    While i < lines.Length && i < 60
+        String[] p = StringUtil.Split(lines[i], "\t")
+        If p.Length >= 5
+            String value = p[4] + "/" + p[3]
+            If p[3] == "0"
+                value = "-"
+            ElseIf p[4] != p[3] && p.Length >= 6 && p[5] != ""
+                value = "heard \"" + p[5] + "\" " + value
+            EndIf
+            AddTextOption(p[0] + ": " + p[2], value, OPTION_FLAG_DISABLED)
+        EndIf
+        i += 1
+    EndWhile
+EndFunction
+
+Function TrainSelect()
+    String s = GetState()
+    If s == "VCT_ALL" || s == "VCT_WORDS" || s == "VCT_INCANT" || s == "VCT_MISSED"
+        String mode = "all"
+        If s == "VCT_WORDS"
+            mode = "words"
+        ElseIf s == "VCT_INCANT"
+            mode = "incantations"
+        ElseIf s == "VCT_MISSED"
+            mode = "missed"
+        EndIf
+        Int reps = MCM.GetModSettingInt("VoiceCasting", "iTrainRepeats:Training") + 1
+        String problem = VoiceCastingNative.TrainStart(mode, reps, MCM.GetModSettingBool("VoiceCasting", "bTrainAdapt:Training"))
+        If problem != ""
+            Say(problem)
+        EndIf
+    ElseIf s == "VCT_NEXT"
+        VoiceCastingNative.TrainNext()
+    ElseIf s == "VCT_AGAIN"
+        VoiceCastingNative.TrainAgain()
+    ElseIf s == "VCT_STOP"
+        VoiceCastingNative.TrainStop()
+    EndIf
+    Utility.WaitMenuMode(0.2)
+    ForcePageReset()
+EndFunction
+
+Function TrainHighlight()
+    String s = GetState()
+    If s == "VCT_STATUS"
+        SetInfoText("Say it now; the microphone is open with the game paused. Then select this row to see what was heard, and Next for the next one. (The Magelight / Prisma UI page does this by itself.)")
+    ElseIf s == "VCT_NEXT"
+        SetInfoText("On to the next one. While it is still listening, this skips it.")
+    ElseIf s == "VCT_AGAIN"
+        SetInfoText("Listen for this one once more.")
+    ElseIf s == "VCT_STOP"
+        SetInfoText("Ends training. What Windows learned so far is kept.")
+    ElseIf s == "VCT_ALL"
+        SetInfoText("Everything that casts your spells, shouts and powers: their names, your phrases, incantations and dragon words. You say each one in turn; nothing is cast.")
+    ElseIf s == "VCT_WORDS"
+        SetInfoText("Spell names, your own phrases, and power names: the ordinary words, which the recogniser finds hardest and which Windows can learn your voice from.")
+    ElseIf s == "VCT_INCANT"
+        SetInfoText("Incantations and dragon words. These are listened for by their sounds, so this checks them; Windows doesn't learn from them.")
+    ElseIf s == "VCT_MISSED"
+        SetInfoText("Only the ones the recogniser got wrong last time.")
+    EndIf
+EndFunction
 
 ; =============================================================================
 ; Grimoire page: every known spell by school, its incantation, and every phrase bound to it
@@ -545,6 +652,10 @@ EndFunction
 ; "Update my spells" (the Grimoire's first row), Grimoire rows open the editor
 Event OnSelectST()
     parent.OnSelectST()
+    If IsTrainState()
+        TrainSelect()
+        Return
+    EndIf
     If IsAddonState()
         AddonSelect()
         Return
@@ -570,6 +681,10 @@ Event OnSelectST()
 EndEvent
 
 Event OnHighlightST()
+    If IsTrainState()
+        TrainHighlight()
+        Return
+    EndIf
     If IsAddonState()
         AddonHighlight()
         Return

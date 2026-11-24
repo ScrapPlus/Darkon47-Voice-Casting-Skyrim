@@ -41,6 +41,10 @@ namespace recog
 		bool                g_quit = false;
 		Capture             g_capture = Capture::kOff;
 		bool                g_captureDirty = false;
+		bool                g_trial = false;  // 0.11.3: trial()
+		std::string         g_trialFeedback;
+		unsigned            g_trialTimeout = 8000;
+		bool                g_trialDirty = false;
 
 		std::condition_variable g_endCv;
 		bool                    g_ended = false;
@@ -66,6 +70,19 @@ namespace recog
 			if (g_log) {
 				g_log(a_text);
 			}
+		}
+
+		std::wstring widen(const std::string& a_text)
+		{
+			if (a_text.empty()) {
+				return {};
+			}
+			const int    n = MultiByteToWideChar(CP_UTF8, 0, a_text.data(), static_cast<int>(a_text.size()), nullptr, 0);
+			std::wstring out(static_cast<std::size_t>(n > 0 ? n : 0), L'\0');
+			if (n > 0) {
+				MultiByteToWideChar(CP_UTF8, 0, a_text.data(), static_cast<int>(a_text.size()), out.data(), n);
+			}
+			return out;
 		}
 
 		std::string narrow(const wchar_t* a_text)
@@ -652,6 +669,32 @@ namespace recog
 					Options      options;
 					bool         listening = false, capturing = false, captured = false;
 					Capture      captureMode = Capture::kOff;
+					bool         trialing = false;  // 0.11.3: trial()
+					std::string  trialFeedback;
+					auto         trialEnd = std::chrono::steady_clock::now();
+					// a trial's result: reported once, Windows told what was really said, the microphone back as it was
+					auto finishTrial = [&](Heard& a_heard, ISpRecoResult* a_result) {
+						trialing = false;
+						a_heard.kind = Kind::kTrial;
+						if (a_result && !trialFeedback.empty()) {
+							ComPtr<ISpRecoResult2> result2;
+							HRESULT                fb = a_result->QueryInterface(IID_PPV_ARGS(&result2));
+							if (SUCCEEDED(fb)) {
+								fb = result2->SetTextFeedback(widen(trialFeedback).c_str(), TRUE);
+							}
+							a_heard.adapted = SUCCEEDED(fb);
+							if (FAILED(fb)) {
+								log(std::format("recogniser: Windows did not take \"{}\" as feedback ({:#x})", trialFeedback, static_cast<unsigned>(fb)));
+							}
+						}
+						context->SetAudioOptions(SPAO_NONE, nullptr, nullptr);
+						if (g_wav.empty()) {
+							reco->SetRecoState(listening || capturing ? SPRST_ACTIVE : SPRST_INACTIVE);
+						}
+						if (g_heard) {
+							g_heard(a_heard);
+						}
+					};
 					const Entry* fired = nullptr;  // what this phrase already fired as, from a running guess
 					std::size_t  hinted = 0;  // modifier words of this phrase already reported as a hint
 					const HANDLE waits[2] = { context->GetNotifyEventHandle(), g_wake };
@@ -659,7 +702,7 @@ namespace recog
 						WaitForMultipleObjects(2, waits, FALSE, 500);
 
 						std::vector<Phrase> phrases;
-						bool                reload = false, relisten = false, reoption = false, recapture = false;
+						bool                reload = false, relisten = false, reoption = false, recapture = false, retrial = false;
 						{
 							std::scoped_lock lock(g_lock);
 							if (g_quit) {
@@ -692,6 +735,26 @@ namespace recog
 								recapture = relisten = true;
 								g_captureDirty = false;
 							}
+							if (g_trialDirty) {
+								trialing = g_trial;
+								trialFeedback = g_trialFeedback;
+								trialEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(g_trialTimeout);
+								retrial = relisten = true;
+								g_trialDirty = false;
+								if (trialing && capturing) {  // a trial ends a capture
+									captureMode = Capture::kOff;
+									capturing = false;
+									g_capture = Capture::kOff;
+									recapture = true;
+								}
+							}
+						}
+
+						if (retrial) {
+							// the result's audio is kept so Windows can adapt from it (SetTextFeedback)
+							context->SetAudioOptions(trialing && !trialFeedback.empty() ? SPAO_RETAIN_AUDIO : SPAO_NONE, nullptr, nullptr);
+							fired = nullptr;
+							log(trialing ? "recogniser: trial: listening for one phrase" : "recogniser: trial over");
 						}
 
 						if (reoption) {
@@ -745,16 +808,38 @@ namespace recog
 							log(captureMode == Capture::kWords ? "recogniser: capturing words to bind" : captureMode == Capture::kChant ? "recogniser: capturing a chant to bind" : "recogniser: capture over");
 						}
 						if (relisten && g_wav.empty()) {
-							const bool open = listening || capturing;
+							const bool open = listening || capturing || trialing;
 							reco->SetRecoState(open ? SPRST_ACTIVE : SPRST_INACTIVE);
 							log(open ? "recogniser: microphone open" : "recogniser: microphone closed");
+						}
+
+						if (trialing && std::chrono::steady_clock::now() >= trialEnd) {
+							Heard none;
+							none.confidence = 0.0f;
+							none.audio_ms = -1.0;
+							none.lag_ms = -1.0;
+							none.timed_out = true;
+							finishTrial(none, nullptr);
 						}
 
 						SPEVENT event{};
 						ULONG   got = 0;
 						while (SUCCEEDED(context->GetEvents(1, &event, &got)) && got == 1) {
 							const bool guess = event.eEventId == SPEI_HYPOTHESIS;
-							if (event.eEventId == SPEI_PHRASE_START) {
+							if (event.eEventId == SPEI_FALSE_RECOGNITION && trialing) {
+								// something was said, but nothing on the list: a miss, with what it sounded like when the engine says
+								Heard miss;
+								miss.confidence = 0.0f;
+								miss.audio_ms = -1.0;
+								miss.lag_ms = -1.0;
+								auto* result = reinterpret_cast<ISpRecoResult*>(event.lParam);
+								wchar_t* text = nullptr;
+								if (result && SUCCEEDED(result->GetText(SP_GETWHOLEPHRASE, SP_GETWHOLEPHRASE, FALSE, &text, nullptr)) && text) {
+									miss.text = normalise(narrow(text));
+								}
+								CoTaskMemFree(text);
+								finishTrial(miss, result);
+							} else if (event.eEventId == SPEI_PHRASE_START) {
 								fired = nullptr;
 								hinted = 0;
 							} else if ((guess || event.eEventId == SPEI_RECOGNITION) && event.lParam && !(guess && fired)) {
@@ -789,7 +874,7 @@ namespace recog
 									} else if (guess) {
 										// the modifier words said so far, reported as they grow, so they can be
 										// shown before the spell is cast
-										if (!options.modifiers.empty()) {
+										if (!options.modifiers.empty() && !trialing) {
 											if (auto lead = leading_modifiers(heard.text, options); lead.size() > hinted) {
 												hinted = lead.size();
 												Heard hint;
@@ -806,7 +891,7 @@ namespace recog
 										}
 										// while a passage is being read, or a mod asked, a phrase is never fired early:
 										// a spell's name may start a sentence of it, or a mod's words may still follow
-										entry = options.wait_for_end ? nullptr : index.settle(heard.text, options.fire);
+										entry = options.wait_for_end || trialing ? nullptr : index.settle(heard.text, options.fire);
 										if (entry && (entry->key.starts_with("cmd:") || entry->wait)) {
 											// a mod's command phrase is ordinary words, which a running guess is
 											// easily forced onto: it waits for the finished result and its confidence
@@ -843,7 +928,11 @@ namespace recog
 										} else if (!guess && !heard.modifiers_only) {
 											heard.syllables = is_incantation(heard.text, options);
 										}
-										if (g_heard && (entry || !guess)) {
+										if (trialing) {
+											if (!guess) {
+												finishTrial(heard, result);
+											}
+										} else if (g_heard && (entry || !guess)) {
 											g_heard(heard);
 										}
 									}
@@ -1166,6 +1255,20 @@ namespace recog
 			std::scoped_lock lock(g_lock);
 			g_capture = a_mode;
 			g_captureDirty = true;
+		}
+		if (g_wake) {
+			SetEvent(g_wake);
+		}
+	}
+
+	void trial(bool a_on, const std::string& a_feedback, unsigned a_timeout_ms)
+	{
+		{
+			std::scoped_lock lock(g_lock);
+			g_trial = a_on;
+			g_trialFeedback = a_on ? a_feedback : std::string{};
+			g_trialTimeout = (std::max)(a_timeout_ms, 1000u);
+			g_trialDirty = true;
 		}
 		if (g_wake) {
 			SetEvent(g_wake);

@@ -20,6 +20,8 @@ namespace page
 	// from Papyrus: one message ("message", "bind", ...) or one list ("settings", "grimoire", ...)
 	void event(const std::string& a_kind, const std::string& a_text);
 	void list(const std::string& a_kind, const std::vector<std::string>& a_lines);
+	// 0.11.3: any message (training's "train" state); any thread
+	void send(nlohmann::json a_message);
 	// the fields of a request the page sent (the mod event's numArg)
 	std::vector<std::string> args(std::int32_t a_request);
 }

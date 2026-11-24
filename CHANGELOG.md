@@ -1,4 +1,21 @@
-# Voice Casting changelog: 0.8.5 to 0.11.2
+# Voice Casting changelog: 0.8.5 to 0.11.3
+
+## 0.11.3
+- **Voice training.** A new Voice Training page (in the MCM and on the Magelight / Prisma page)
+  walks you through everything that casts your spells: names, your phrases, incantations, and
+  shouts' and powers' words. You say each one with the game paused; the recogniser listens exactly
+  as when you cast, nothing is cast, and each try shows whether it was heard as the right spell or
+  what it was heard as instead. Train everything, only the words, only the incantations, or only
+  what was missed last time; say each one once, twice or three times.
+- **Teach Windows my voice** (on by default): for ordinary words, Windows is told what you really
+  said, so your Windows speech profile adapts to your voice. Incantations and dragon words are
+  only checked; they are heard by their sounds.
+- **Test** next to every incantation, name and phrase in the Grimoire: say it once and see what is
+  heard. The page's training bar shows each prompt and result above any tab.
+- **Binding your own words is far easier.** The second saying is no longer a second dictation that
+  had to agree with the first: the phrase goes on the list, and the second saying only has to be
+  heard as that spell, as when casting. You get three tries; if it is never heard right, the
+  phrase comes off again.
 
 ## 0.11.2
 - **Fixed again: the Magelight UI page now gets the game's settings, spells and phrases.** The

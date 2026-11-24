@@ -7,7 +7,7 @@ MCM's own (the VC_* globals and MCM Helper's file), so both menus always show th
 
 ; MCM Helper's settings the page shows (config.json ids); the first letter is the type
 String Function ModSettings() Global
-    Return "bListenPaused:Listening,bListenUnfocused:Listening,fTolerance:Recognizer,sTolerance:Recognizer,fCommandCertainty:Recognizer,bLinkedCasts:Casting,bShouts:Shouts,bDragonWords:Shouts,bEnglishWords:Shouts,bShoutNames:Shouts,bShoutCooldown:Shouts,bPowers:Powers,bPowerCooldown:Powers,iSpelling:Incantations"
+    Return "bListenPaused:Listening,bListenUnfocused:Listening,fTolerance:Recognizer,sTolerance:Recognizer,fCommandCertainty:Recognizer,bLinkedCasts:Casting,bShouts:Shouts,bDragonWords:Shouts,bEnglishWords:Shouts,bShoutNames:Shouts,bShoutCooldown:Shouts,bPowers:Powers,bPowerCooldown:Powers,iSpelling:Incantations,bTrainAdapt:Training,iTrainRepeats:Training"
 EndFunction
 
 Function Handle(String asAction, Int aiRequest) Global

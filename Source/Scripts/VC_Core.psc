@@ -158,6 +158,7 @@ Function Maintenance()
     RegisterForModEvent("VoiceCasting_RefreshCandidates", "OnRefreshCandidates")
     RegisterForModEvent("VoiceCasting_ChannelEnded", "OnNativeChannelEnded")
     RegisterForModEvent("VoiceCasting_Captured", "OnCaptured")
+    RegisterForModEvent("VoiceCasting_Trial", "OnTrial")
     RegisterForModEvent("VoiceCasting_BindStart", "OnBindStart")
     RegisterForModEvent("VoiceCasting_Registration", "OnRegistrationChanged")
     RegisterForModEvent("VoiceCasting_Page", "OnPage")
@@ -850,6 +851,7 @@ String bindFirst = ""      ; the first take, waiting for the confirmation
 Int bindTry = 0            ; counts captures, so a stale timeout can tell it is stale
 String bindStatus = ""     ; 0.11.0: how the last binding went, for the menus (notifications don't show in them)
 String bindStatusKey = ""  ; the spell bindStatus is about
+Int bindChecks = 0         ; 0.11.3: tries of the check so far (OnTrial)
 
 ; 0.11.0: binding starts at once, menus open or not (the game paused): the recogniser's capture opens
 ; the microphone by itself. Out of menus the prompts are notifications, as before; in a menu they are
@@ -903,27 +905,95 @@ Event OnCaptured(String asEventName, String asStrArg, Float afNumArg, Form akSen
         EndBind("Heard \"" + heard + "\": " + problem + ". Binding cancelled.")
         Return
     EndIf
-    If bindFirst == ""
-        bindFirst = heard
-        CaptureNext("Heard \"" + heard + "\". Say it again to confirm.")
-        Return
+    If bindFirst != ""
+        Return ; already checking
     EndIf
-    If !SamePhrase(bindFirst, heard)
-        EndBind("Heard \"" + heard + "\" the second time, not \"" + bindFirst + "\". Binding cancelled.")
-        Return
-    EndIf
-    AddBinding(bindKey, bindFirst)
-    If heard != bindFirst
-        AddBinding(bindKey, heard)
-    EndIf
+    ; 0.11.3: the second saying is no second dictation (two takes of free speech rarely agree); the
+    ; phrase goes on the list now and the second saying is matched against the whole list, as when
+    ; casting. Heard as this spell: kept. Otherwise up to three tries, then it comes off again.
+    bindFirst = heard
+    bindChecks = 0
+    AddBinding(bindKey, heard)
     SyncBindings()
-    EndBind("\"" + bindFirst + "\" now casts " + bindSpellName + ".")
+    String feedback = ""
+    If bindMode == 1
+        feedback = heard ; ordinary words: Windows adapts to them (a chant's syllables it can't spell)
+    EndIf
+    CheckNext("Heard \"" + heard + "\". Say it again to check it casts " + bindSpellName + ".", feedback)
 EndEvent
+
+; one check of a new phrase, given up after 12 seconds (the DLL ends it after 10)
+Function CheckNext(String asPrompt, String asFeedback)
+    bindTry += 1
+    Int myTry = bindTry
+    BindSay(asPrompt, false)
+    VoiceCastingNative.BindTrial(asFeedback)
+    Int waited = 0
+    While waited < 24 && bindKey != "" && bindTry == myTry
+        Utility.WaitMenuMode(0.5)
+        waited += 1
+    EndWhile
+    If bindKey != "" && bindTry == myTry
+        FailBind("Nothing was heard")
+    EndIf
+EndFunction
+
+; strArg "key|heard text" ("|" when nothing was said), numArg the confidence
+Event OnTrial(String asEventName, String asStrArg, Float afNumArg, Form akSender)
+    If bindKey == "" || bindFirst == ""
+        Return
+    EndIf
+    String heardKey = ""
+    String heard = ""
+    Int cut = StringUtil.Find(asStrArg, "|0x")
+    If cut >= 0
+        cut = StringUtil.Find(asStrArg, "|", cut + 1)
+    Else
+        cut = StringUtil.Find(asStrArg, "|")
+    EndIf
+    If cut >= 0
+        heardKey = StringUtil.Substring(asStrArg, 0, cut)
+        heard = StringUtil.Substring(asStrArg, cut + 1)
+    EndIf
+    If heardKey != "" && heardKey == bindKey
+        EndBind("\"" + bindFirst + "\" now casts " + bindSpellName + ". The recogniser heard it right.")
+        Return
+    EndIf
+    String what = "Nothing was heard"
+    If heard != "" && heardKey != ""
+        what = "Heard \"" + heard + "\", which casts something else"
+    ElseIf heard != ""
+        what = "Heard \"" + heard + "\", which casts nothing"
+    EndIf
+    FailBind(what)
+EndEvent
+
+; a check that missed: again, or after three the phrase comes off
+Function FailBind(String asWhat)
+    bindChecks += 1
+    If bindChecks < 3
+        String feedback = ""
+        If bindMode == 1
+            feedback = bindFirst
+        EndIf
+        Int left = 3 - bindChecks
+        String tries = left + " tries left"
+        If left == 1
+            tries = "last try"
+        EndIf
+        CheckNext(asWhat + ". Say \"" + bindFirst + "\" again (" + tries + ").", feedback)
+        Return
+    EndIf
+    RemoveBinding(bindKey, bindFirst)
+    EndBind(asWhat + ". The recogniser didn't hear \"" + bindFirst + "\" as " + bindSpellName + " in three tries, so it wasn't kept. Try other words, or type them on the spell's page.")
+EndFunction
 
 Function EndBind(String asMessage)
     bindTry += 1 ; the pending timeout is stale now
     bindKey = ""
+    bindFirst = ""
     VoiceCastingNative.CapturePhrase(0)
+    VoiceCastingNative.TrainStop() ; ends a check still listening
     BindSay(asMessage, true)
 EndFunction
 

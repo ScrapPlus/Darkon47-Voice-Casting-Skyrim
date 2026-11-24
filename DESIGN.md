@@ -1380,6 +1380,17 @@ waits for the MCM and would hang when the other page calls it.
   InvokeJS ("window.vcReceive&&window.vcReceive(<JSON string literal>)", ASCII-escaped), which
   does not depend on the channel; Prisma keeps InteropCall. The page reports what it received
   and any script error back ({a:"log"}), and page.cpp logs each request and answer.
+- Voice training (0.11.3, train.cpp): recog::trial reports the next finished phrase once as
+  Kind::kTrial, matched against the live grammar as in play (no running guess fires, nothing is
+  cast), or a timed-out kTrial after 10 s; SPEI_FALSE_RECOGNITION is a miss. For ordinary words the
+  result gets ISpRecoResult2::SetTextFeedback(expected text) with SPAO_RETAIN_AUDIO on while the trial
+  runs, so Windows' speech profile adapts. No SetTrainingState (it could change how the engine
+  recognises). Items come from hearing::spoken() (the same filters as publish()); a hit is the
+  heard key equal to the item's key. The page gets "train" state messages and drives it with
+  {a:"train", do:start/next/again/stop}; the MCM uses TrainStart/TrainNext/TrainStatus/TrainResults
+  (no auto-advance). Bind mode's confirmation is one trial (BindTrial -> "VoiceCasting_Trial"):
+  the first capture is bound at once, the second saying must be heard as that key, 3 tries, then
+  the binding is removed.
 - Name off (0.11.2): api g_nameOff beside g_incantationOff, saved as "noName" in the player's
   deregistration file; listen.cpp publish() drops a spell's name phrase (g_spellPhrases,
   chanted false) when it is off. Papyrus SetNameOff / IsNameOff; the Grimoire line gains name off

@@ -4,6 +4,7 @@
 #include "incant.h"
 #include "recog.h"
 #include "table.h"
+#include "train.h"
 
 namespace hearing
 {
@@ -1123,6 +1124,13 @@ namespace hearing
 			for (const auto& id : a_heard.modifiers) {
 				mods += (mods.empty() ? "" : ",") + id;
 			}
+			if (a_heard.kind == recog::Kind::kTrial) {
+				// training (train.cpp): heard and judged, never cast
+				logs::info("recogniser: trial \"{}\" ({:.2f}){} -> {}", a_heard.text, a_heard.confidence, a_heard.adapted ? ", Windows adapted" : "",
+					a_heard.timed_out ? "nothing said" : a_heard.key.empty() ? "-" : a_heard.key);
+				training::on_trial(a_heard);
+				return;
+			}
 			if (a_heard.kind == recog::Kind::kHint) {
 				// modifier words at the start of a phrase still being said: shown before the spell is
 				// cast (the "modifiers" event; Metamagic draws them on the subtitle line)
@@ -1771,6 +1779,72 @@ namespace hearing
 				refresh_extras(group);  // a group's bound phrases follow it (publish)
 			});
 		}
+	}
+
+	std::vector<Spoken> spoken()
+	{
+		refresh_extras(false);
+		std::vector<Spoken> out;
+		std::scoped_lock    lock(g_phraseLock);
+		// the shouts' and powers' names, from their lines: "shout:Skyrim.esm|0x013e07|Unrelenting Force|..."
+		std::unordered_map<std::string, std::string> extraNames;
+		for (const auto& line : g_extraLines) {
+			const auto a = line.find('|');
+			const auto b = a == std::string::npos ? a : line.find('|', a + 1);
+			const auto c = b == std::string::npos ? b : line.find('|', b + 1);
+			if (c != std::string::npos) {
+				extraNames[incant::lower(line.substr(0, b))] = line.substr(b + 1, c - b - 1);
+			}
+		}
+		for (const auto* list : { &g_spellPhrases, &g_boundPhrases, &g_extraPhrases }) {
+			for (const auto& phrase : *list) {
+				const auto key = incant::lower(phrase.key);
+				// as publish() does: what is not listened for is not trained
+				if ((!g_set.shouts && key.starts_with("shout:")) || (!g_set.powers && key.starts_with("power:")) || !api::is_registered(key)) {
+					continue;
+				}
+				if (list == &g_spellPhrases && !phrase.chanted && api::name_off(key)) {
+					continue;
+				}
+				Spoken s;
+				s.key = phrase.key;
+				s.text = phrase.text;
+				s.kind = list == &g_boundPhrases ? "phrase" : list == &g_spellPhrases ? (phrase.chanted ? "incantation" : "name") : key.starts_with("shout:") ? "shout" : "power";
+				s.words = !phrase.chanted && !phrase.dragon;
+				if (const auto it = extraNames.find(key); it != extraNames.end()) {
+					s.label = it->second;
+				} else if (auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(resolve(phrase.key))) {
+					s.label = name_of(spell, phrase.key);
+				} else {
+					s.label = phrase.key;
+				}
+				out.push_back(std::move(s));
+			}
+		}
+		return out;
+	}
+
+	std::string label_of(const std::string& a_key)
+	{
+		if (a_key.empty()) {
+			return {};
+		}
+		if (a_key == "stop") {
+			return "the stop word";
+		}
+		for (const auto& s : spoken()) {
+			if (incant::lower(s.key) == incant::lower(a_key)) {
+				return s.label;
+			}
+		}
+		auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(resolve(a_key));
+		return spell ? name_of(spell, a_key) : a_key;
+	}
+
+	void trial(bool a_on, const std::string& a_feedback, unsigned a_timeout_ms)
+	{
+		ensure_started();
+		recog::trial(a_on, a_feedback, a_timeout_ms);
 	}
 
 	std::vector<std::string> extra_lines()

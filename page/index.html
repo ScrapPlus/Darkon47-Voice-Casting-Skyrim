@@ -102,6 +102,25 @@
   textarea:focus { outline: none; border-color: var(--gold); }
   .textbox .line { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
   .swatch { width: 22px; height: 22px; border: 1px solid var(--line); flex: none; }
+  #trainbar { display: none; align-items: center; gap: 12px; padding: 10px 16px; background: #1c2318;
+    border-bottom: 1px solid var(--line); }
+  #trainbar.on { display: flex; }
+  #trainbar .say { flex: 1; min-width: 0; }
+  #trainbar .big { font-size: 19px; }
+  #trainbar .big b { color: var(--gold); font-weight: 600; }
+  #trainbar .sub { color: var(--dim); font-size: 12.5px; margin-top: 2px; }
+  #trainbar .hit { color: var(--green); }
+  #trainbar .miss { color: var(--red); }
+  .pulse { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--red); margin-right: 8px;
+    animation: pulse 1s ease-in-out infinite; vertical-align: middle; }
+  @keyframes pulse { 50% { opacity: 0.25; } }
+  .trainstart { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+  .tresult { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid #2a231b; }
+  .tresult .what { flex: 1; min-width: 0; }
+  .tresult .what .help { margin-top: 1px; }
+  .tresult .score { min-width: 46px; text-align: right; }
+  .tresult .score.ok { color: var(--green); }
+  .tresult .score.bad { color: var(--red); }
 </style>
 </head>
 <body>
@@ -109,6 +128,7 @@
 <div id="frame">
   <div id="top"><h1>Voice Casting</h1><span class="state" id="state"></span><button id="closeBtn">Close</button></div>
   <div id="tabs"></div>
+  <div id="trainbar"></div>
   <div id="body"></div>
 </div>
 <div id="toast"><button class="small x" id="toastX">OK</button><span id="toastText"></span></div>
@@ -118,7 +138,7 @@
 (function () {
   "use strict";
   var MCM = window.VC_MCM || { pages: [] };
-  var S = { connected: false, global: {}, mod: {}, dll: true, listening: false, grimoire: [], shouts: [], addons: null, drafts: {},
+  var S = { train: null, trainSeen: false, connected: false, global: {}, mod: {}, dll: true, listening: false, grimoire: [], shouts: [], addons: null, drafts: {},
             tab: 0, open: {}, filter: "", bind: null };
 
   function send(a, args) {
@@ -283,7 +303,7 @@
     w.onclick = function () { S.bind = { key: key, text: "Starting...", done: false }; send("bind", [key, title, "1"]); render(); };
     c.onclick = function () { S.bind = { key: key, text: "Starting...", done: false }; send("bind", [key, title, "2"]); render(); };
     say.appendChild(w); say.appendChild(c);
-    say.appendChild(el("span", "help", "Say it, then once more to confirm. The game stays paused."));
+    say.appendChild(el("span", "help", "Say it, then once more: the second time checks the recogniser hears it as this spell. The game stays paused."));
     edit.appendChild(say);
     var st = bindStatus(key);
     if (st) {
@@ -307,10 +327,114 @@
       row.appendChild(el("span", "kind", "Your phrase"));
       row.appendChild(el("span", "", "“" + p + "”"));
       x.onclick = function (e) { e.stopPropagation(); send("unbind", [key, p]); };
+      if (S.dll) row.appendChild(testButton(key, p));
       row.appendChild(x);
       list.appendChild(row);
     });
     card.appendChild(list);
+  }
+
+  // ---- voice training (native/src/train.cpp): served by the game directly ----
+  var KIND = { incantation: "incantation", name: "name", phrase: "your phrase", shout: "shout", power: "power" };
+  function trainSend(o) { o.a = "train"; sendRaw(o); }
+  function startTraining(mode, key, text) {
+    var r = S.mod["iTrainRepeats:Training"], ad = S.mod["bTrainAdapt:Training"];
+    trainSend({ do: "start", mode: mode, reps: mode === "one" ? 1 : (isNaN(r) || r === undefined ? 2 : r + 1),
+                adapt: ad === undefined || isNaN(ad) ? true : ad !== 0, key: key || "", text: text || "" });
+  }
+  function testButton(key, text) {
+    var t = el("button", "small", "Test");
+    t.title = "Say it once and see what the recogniser hears";
+    t.disabled = !S.dll;
+    t.onclick = function (e) { e.stopPropagation(); S.trainSeen = false; startTraining("one", key, text); };
+    return t;
+  }
+  function heardLine(it) {
+    if (!it.tries) return "";
+    if (it.nothing) return "Nothing was heard";
+    return "Heard \u201C" + it.heard + "\u201D" + (it.heardLabel ? ", which casts " + it.heardLabel : it.heard ? ", which casts nothing" : "");
+  }
+  function renderTrainBar() {
+    var bar = document.getElementById("trainbar"), T = S.train;
+    bar.innerHTML = "";
+    var show = T && (T.active || (T.mode === "one" && T.phase === "done" && !S.trainSeen));
+    bar.className = show ? "on" : "";
+    if (!show) return;
+    var it = T.items[Math.min(T.index, T.items.length - 1)] || {};
+    var say = el("div", "say"), big = el("div", "big"), sub = el("div", "sub");
+    var where = T.mode === "one" ? "" : " \u00B7 " + (T.index + 1) + " of " + T.items.length + (T.reps > 1 ? ", try " + Math.min(T.rep + (T.phase === "listening" ? 1 : 0), T.reps) + " of " + T.reps : "");
+    sub.textContent = it.label + " \u00B7 " + (KIND[it.kind] || it.kind) + where;
+    if (T.phase === "listening") {
+      big.appendChild(el("span", "pulse"));
+      big.appendChild(document.createTextNode("Say "));
+      big.appendChild(el("b", "", "\u201C" + it.text + "\u201D"));
+    } else if (T.hit) {
+      big.appendChild(el("span", "hit", "\u2713 Heard right"));
+      big.appendChild(el("span", "sub", "  \u201C" + it.heard + "\u201D (" + (it.conf || 0).toFixed(2) + ")" + (it.adapted ? " \u00B7 Windows learned from it" : "")));
+    } else {
+      big.appendChild(el("span", "miss", "\u2717 " + heardLine(it)));
+      big.appendChild(el("span", "sub", "  for \u201C" + it.text + "\u201D"));
+    }
+    say.appendChild(big); say.appendChild(sub);
+    bar.appendChild(say);
+    if (T.active) {
+      if (T.phase !== "listening") { var again = el("button", "small", "Again"); again.onclick = function () { trainSend({ do: "again" }); }; bar.appendChild(again); }
+      var next = el("button", "small", T.phase === "listening" ? "Skip" : "Next"); next.onclick = function () { trainSend({ do: "next" }); };
+      var stop = el("button", "small", "Stop"); stop.onclick = function () { trainSend({ do: "stop" }); };
+      if (T.mode !== "one") bar.appendChild(next);
+      bar.appendChild(stop);
+    } else {
+      var again2 = el("button", "small", "Again"); again2.onclick = function () { S.trainSeen = false; startTraining("one", it.key, it.text); };
+      var ok = el("button", "small", "OK"); ok.onclick = function () { S.trainSeen = true; render(); };
+      bar.appendChild(again2); bar.appendChild(ok);
+    }
+  }
+  function trainingPage(body) {
+    var T = S.train, busy = T && T.active;
+    body.appendChild(el("h2", "", "Train"));
+    body.appendChild(el("div", "help", "You say each thing that casts your spells in turn, with the game paused. The recogniser listens exactly as when you cast, but nothing is cast: each try shows what it heard. With \u201CTeach Windows my voice\u201D on, Windows is told what you really said for ordinary words (names, your phrases), and your Windows speech profile adapts to your voice. For deeper training, Windows\u2019 own speech training (SpeechUXWiz.exe UserTraining) teaches the same profile."));
+    var row = el("div", "trainstart");
+    [["all", "Everything"], ["words", "Names and your phrases"], ["incantations", "Incantations and dragon words"]].forEach(function (m) {
+      var b = el("button", "", m[1]); b.disabled = !S.dll || busy;
+      b.onclick = function () { startTraining(m[0]); };
+      row.appendChild(b);
+    });
+    var missed = T && T.items ? T.items.filter(function (i) { return i.tries > i.hits; }).length : 0;
+    if (missed && !busy && T.mode !== "one") {
+      var mb = el("button", "", "Only the " + missed + " missed"); mb.onclick = function () { startTraining("missed"); };
+      row.appendChild(mb);
+    }
+    body.appendChild(row);
+    if (!S.dll) body.appendChild(el("div", "help", "Training needs VoiceCasting.dll."));
+    if (!T || !T.items || !T.items.length || T.mode === "one") return;
+    var tries = 0, hits = 0;
+    T.items.forEach(function (i) { tries += i.tries; hits += i.hits; });
+    body.appendChild(el("h2", "", (busy ? "This run" : "Last run") + (tries ? " \u2014 " + hits + " of " + tries + " heard right" : "")));
+    if (!busy && tries) body.appendChild(el("div", "help", "Misses first. Test one to try it again; a phrase of yours or a name it keeps mishearing can go, and a new phrase may work better."));
+    var list = T.items.slice();
+    if (!busy) list.sort(function (a, b) { return (b.tries - b.hits) - (a.tries - a.hits); });
+    list.forEach(function (i) {
+      var r = el("div", "tresult"), what = el("div", "what");
+      what.appendChild(el("div", "", i.label + " \u2014 \u201C" + i.text + "\u201D"));
+      // what the last miss heard (a later right try doesn't hide it)
+      var h = i.missNothing ? "Nothing was heard" : i.missHeard ? "Heard “" + i.missHeard + "”" + (i.missLabel ? ", which casts " + i.missLabel : ", which casts nothing") : "";
+      what.appendChild(el("div", "help", (KIND[i.kind] || i.kind) + (i.tries > i.hits && h ? " \u00B7 " + h : "") + (i.adapted ? " \u00B7 Windows learned from it" : "")));
+      r.appendChild(what);
+      r.appendChild(el("span", "score " + (!i.tries ? "" : i.hits === i.tries ? "ok" : "bad"), i.tries ? i.hits + "/" + i.tries : "\u2013"));
+      if (!busy) {
+        r.appendChild(testButton(i.key, i.text));
+        if (i.tries > i.hits && i.kind === "phrase") {
+          var x = el("button", "small danger", "Remove");
+          x.onclick = function () { ask("Remove your phrase \u201C" + i.text + "\u201D from " + i.label + "?", "Remove", function () { send("unbind", [i.key, i.text]); i.tries = 0; render(); }); };
+          r.appendChild(x);
+        } else if (i.tries > i.hits && i.kind === "name") {
+          var xn = el("button", "small danger", "Remove name");
+          xn.onclick = function () { ask("Stop " + i.label + " answering to its name?\n\nIts incantation and your phrases still cast it. Restore it from the Grimoire.", "Remove", function () { send("name", [i.key, i.label, "0"]); i.tries = 0; render(); }); };
+          r.appendChild(xn);
+        }
+      }
+      body.appendChild(r);
+    });
   }
 
   // a spell's own words: its generated incantation and its name, each removable and restorable
@@ -321,6 +445,7 @@
     if (globalOff) {
       row.appendChild(el("span", "note", kind === "Name" ? "names are off for every spell" : "incantations are off for every spell"));
     } else if (S.dll) {
+      if (!gone && list.testKey) row.appendChild(testButton(list.testKey, kind === "Incantation" && list.codeText ? list.codeText : text));
       var b = el("button", "small" + (gone ? "" : " danger"), gone ? "Restore" : "Remove");
       b.onclick = function (e) { e.stopPropagation(); (gone ? onRestore : onRemove)(); };
       row.appendChild(b);
@@ -338,6 +463,8 @@
     card.appendChild(head);
     if (!r.holder) {
       var base = el("div", "phrases");
+      base.testKey = r.key;
+      base.codeText = r.code;
       if (r.code) {
         baseRow(base, "Incantation", r.shown || r.code, r.off, S.global["2059"] === 0,
           function () { ask("Stop " + r.title + " answering to its incantation, " + (r.shown || r.code) + "?\n\nIts name and your phrases still cast it. The incantation stays reserved, so Restore gives the same one back. This applies to all your characters.", "Remove", function () { send("incant", [r.key, r.title, "0"]); }); },
@@ -541,6 +668,9 @@
       renderList();
     } else if (page.name === "Add-ons") {
       addonRows(body);
+    } else if (page.name === "Voice Training") {
+      settingsColumns(page.content, body);
+      trainingPage(body);
     } else {
       settingsColumns(page.content, body);
       if (page.name === "Shouts and Powers") {
@@ -553,6 +683,7 @@
       }
     }
     body.scrollTop = scroll;
+    renderTrainBar();
   }
 
   // ---- what the game sends ----
@@ -610,6 +741,15 @@
         var phase = b[0], key = b[1] + "|" + b[2], text = b.slice(3).join("|");
         S.bind = { key: key, text: text, done: phase === "done" };
         if (S.bind.done) send(listKind === "shouts" ? "shouts" : "grimoire");
+        break;
+      case "train":
+        var was = S.train;
+        S.train = m;
+        if (was && was.active && !m.active && m.mode !== "one" && m.phase === "done") {
+          var tt = 0, th = 0;
+          (m.items || []).forEach(function (i) { tt += i.tries; th += i.hits; });
+          toast("Training done: " + th + " of " + tt + " tries heard right. The results are on the Voice Training page.");
+        }
         break;
       case "addons":
         S.addons = { pages: m.pages || [], page: m.page || 0, rows: m.rows || [] };

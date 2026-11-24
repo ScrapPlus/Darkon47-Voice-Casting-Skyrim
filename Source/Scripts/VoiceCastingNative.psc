@@ -110,6 +110,22 @@ Bool Function IsIncantationOff(Spell akSpell) Global Native
 Bool Function SetNameOff(Spell akSpell, Bool abOff) Global Native
 Bool Function IsNameOff(Spell akSpell) Global Native
 
+; 0.11.3, voice training (native/src/train.h). asMode "all", "words", "incantations" or "missed";
+; aiReps tries of each (1 to 3); abAdapt tells Windows what was said, so it adapts to the voice.
+; Returns why it can't start, "" when it started. The MCM steps through it: TrainNext after each try.
+String Function TrainStart(String asMode, Int aiReps, Bool abAdapt) Global Native
+Function TrainNext() Global Native
+Function TrainAgain() Global Native
+Function TrainStop() Global Native
+Bool Function IsTraining() Global Native
+; what to say now, or what was heard; "" when no run yet
+String Function TrainStatus() Global Native
+; one line per item of the last run: "label\tkind\ttext\ttries\thits\theard\theard as"
+String[] Function TrainResults() Global Native
+; bind mode's check: the next phrase said, matched against every phrase, comes back as the mod event
+; "VoiceCasting_Trial", strArg "key|heard text" ("|" when nothing was said), numArg the confidence
+Function BindTrial(String asFeedback) Global Native
+
 ; ---- 0.11.0: the Magelight / Prisma UI page (VC_Page) ----
 ; to the page: one message (kinds "message", "bind", "state") or one list ("settings", "grimoire", "shouts")
 Function PageEvent(String asKind, String asText) Global Native
