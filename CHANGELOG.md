@@ -1,4 +1,10 @@
-# Voice Casting changelog: 0.8.5 to 0.11.0
+# Voice Casting changelog: 0.8.5 to 0.11.1
+
+## 0.11.1
+- **Fixed: the Magelight UI page showed nothing from the game.** Your settings, spells and phrases
+  never reached it, so it showed the defaults and empty lists. Magelight hands the game's answers
+  to pages differently from Prisma UI, and the page now listens the Magelight way too. Nothing
+  changes on Prisma UI or in the MCM.
 
 ## 0.11.0
 - **See every phrase bound to a spell.** The Grimoire page now lists each of your phrases under

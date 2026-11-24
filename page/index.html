@@ -589,6 +589,10 @@
     render();
   };
 
+  // Prisma UI's InteropCall calls window.vcReceive itself; Magelight UI's goes to the channel's
+  // window.magelight.on subscribers instead (and holds what came before this subscription)
+  if (window.magelight && typeof window.magelight.on === "function") window.magelight.on("vcReceive", window.vcReceive);
+
   render();
   // the host adds window.vcAction once the page has loaded: ask for everything as soon as it is there
   var tries = 0, wait = setInterval(function () {

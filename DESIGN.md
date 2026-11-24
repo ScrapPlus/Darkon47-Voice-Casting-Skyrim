@@ -1374,6 +1374,9 @@ waits for the MCM and would hang when the other page calls it.
   Magelight.dll answers, else Prisma UI V1 (Data\PrismaUI\views\VoiceCasting, Focus with pause).
   Page.json `host` picks or switches it off; `menuKey` a hotkey. Risa's All In One Menu
   registration (Darkon47.VoiceCasting, fa-microphone) in kPostLoad.
+- Game -> JS differs by host (0.11.1): Prisma's InteropCall calls window[name](arg); Magelight's
+  dispatches to window.magelight.on(name) subscribers and buffers until one subscribes, never
+  touching window[name]. The page sets window.vcReceive and also subscribes it on Magelight.
 - Threads: host callbacks only queue; a thread of our own hands them to SKSE's AddTask (Magelight
   forbids AddTask inside its frame). Everything touching a host runs as a task.
 - JS -> game: window.vcAction({a, args}). "close" and "addon" (api::menu_build / menu_change,
