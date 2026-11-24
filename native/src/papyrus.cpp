@@ -150,6 +150,17 @@ namespace papyrus
 			return api::incantation_off(a_spell);
 		}
 
+		// 0.11.1: a spell not cast by its name
+		bool SetNameOff(RE::StaticFunctionTag*, RE::SpellItem* a_spell, bool a_off)
+		{
+			return api::set_name_off(a_spell, a_off);
+		}
+
+		bool IsNameOff(RE::StaticFunctionTag*, RE::SpellItem* a_spell)
+		{
+			return api::name_off(a_spell);
+		}
+
 		// one shout or power ("shout:Skyrim.esm|0x013E07") not listened for, its bound phrases included
 		bool SetVoiceOff(RE::StaticFunctionTag*, RE::BSFixedString a_key, bool a_off)
 		{
@@ -515,6 +526,8 @@ namespace papyrus
 		a_vm->RegisterFunction("SetIncantationOff", kScript, SetIncantationOff);
 		a_vm->RegisterFunction("SetVoiceOff", kScript, SetVoiceOff);
 		a_vm->RegisterFunction("IsIncantationOff", kScript, IsIncantationOff);
+		a_vm->RegisterFunction("SetNameOff", kScript, SetNameOff);
+		a_vm->RegisterFunction("IsNameOff", kScript, IsNameOff);
 		a_vm->RegisterFunction("SetModifierHold", kApiScript, SetModifierHold);
 
 		a_vm->RegisterFunction("GetApiVersion", kApiScript, GetApiVersion);

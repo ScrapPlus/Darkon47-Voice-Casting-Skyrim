@@ -1,4 +1,15 @@
-# Voice Casting changelog: 0.8.5 to 0.11.1
+# Voice Casting changelog: 0.8.5 to 0.11.2
+
+## 0.11.2
+- **Fixed again: the Magelight UI page now gets the game's settings, spells and phrases.** The
+  game now calls the page directly instead of through Magelight's message channel. If the page
+  still can't hear the game, its top bar says "Waiting for the game..." instead of showing
+  defaults, and VoiceCasting.log records each request and answer between them.
+- **Remove a spell's incantation or name, as well as your own phrases.** On the Magelight / Prisma
+  page each Grimoire card lists everything that casts the spell: its incantation, its name and
+  your phrases, each with **Remove**. A removed incantation or name stays on the card, struck
+  through, with **Restore**. The MCM's spell editor gains a matching switch for the name. Like the
+  incantation switch, this applies to all your characters.
 
 ## 0.11.1
 - **Fixed: the Magelight UI page showed nothing from the game.** Your settings, spells and phrases

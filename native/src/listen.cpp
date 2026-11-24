@@ -1434,6 +1434,10 @@ namespace hearing
 						if ((!g_set.shouts && phrase.key.starts_with("shout:")) || (!g_set.powers && phrase.key.starts_with("power:"))) {
 							continue;
 						}
+						// a spell's name, taken off by the player (its incantation and their phrases stay)
+						if (list == &g_spellPhrases && !phrase.chanted && api::name_off(incant::lower(phrase.key))) {
+							continue;
+						}
 						if (api::is_registered(incant::lower(phrase.key))) {
 							phrases.push_back(phrase);
 						}

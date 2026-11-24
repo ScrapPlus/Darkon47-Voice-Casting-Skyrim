@@ -44,6 +44,12 @@ Function Handle(String asAction, Int aiRequest) Global
             Message(VC_Settings.IncantationOn(sp, args[0], args[1], args[2] == "1"))
         EndIf
         SendGrimoire()
+    ElseIf asAction == "name" && args.Length >= 3
+        Spell sp = SpellOf(args[0])
+        If sp
+            Message(VC_Settings.NameOn(sp, args[0], args[1], args[2] == "1"))
+        EndIf
+        SendGrimoire()
     ElseIf asAction == "voice" && args.Length >= 3
         Spell sp = SpellOf(args[0])
         If sp && args[2] == "1"
@@ -194,7 +200,7 @@ Spell Function SpellOf(String asKey) Global
 EndFunction
 
 ; one line per known spell: key, name, incantation as shown, its plain form, group, held by,
-; incantation off (0/1), then its bound phrases, tab separated
+; incantation off (0/1), name off (0/1), the name said aloud, then its bound phrases, tab separated
 Function SendGrimoire() Global
     VC_Core core = VC_Core.Get()
     core.GrimoireLines() ; rereads in the background when the spells changed
@@ -210,17 +216,25 @@ Function SendGrimoire() Global
     While i < keys.Length
         String holder = ""
         String off = "0"
+        String nameOff = "0"
+        String said = ""
         String shown = codes[i]
+        If i < spells.Length && spells[i]
+            said = spells[i].GetName()
+        EndIf
         If dll && i < spells.Length
             holder = VoiceCastingNative.DeregisteredBy(spells[i] as Spell)
             If VoiceCastingNative.IsIncantationOff(spells[i] as Spell)
                 off = "1"
             EndIf
+            If VoiceCastingNative.IsNameOff(spells[i] as Spell)
+                nameOff = "1"
+            EndIf
             If shown != ""
                 shown = VoiceCastingNative.ShownCode(shown)
             EndIf
         EndIf
-        String line = keys[i] + "\t" + titles[i] + "\t" + shown + "\t" + codes[i] + "\t" + GroupOf(codes[i]) + "\t" + holder + "\t" + off
+        String line = keys[i] + "\t" + titles[i] + "\t" + shown + "\t" + codes[i] + "\t" + GroupOf(codes[i]) + "\t" + holder + "\t" + off + "\t" + nameOff + "\t" + said
         Int b = 0
         While b < bindKeys.Length && b < bindPhrases.Length
             If bindKeys[b] == keys[i]

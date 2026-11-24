@@ -1376,7 +1376,14 @@ waits for the MCM and would hang when the other page calls it.
   registration (Darkon47.VoiceCasting, fa-microphone) in kPostLoad.
 - Game -> JS differs by host (0.11.1): Prisma's InteropCall calls window[name](arg); Magelight's
   dispatches to window.magelight.on(name) subscribers and buffers until one subscribes, never
-  touching window[name]. The page sets window.vcReceive and also subscribes it on Magelight.
+  touching window[name]. 0.11.2: on Magelight the game calls window.vcReceive itself through
+  InvokeJS ("window.vcReceive&&window.vcReceive(<JSON string literal>)", ASCII-escaped), which
+  does not depend on the channel; Prisma keeps InteropCall. The page reports what it received
+  and any script error back ({a:"log"}), and page.cpp logs each request and answer.
+- Name off (0.11.2): api g_nameOff beside g_incantationOff, saved as "noName" in the player's
+  deregistration file; listen.cpp publish() drops a spell's name phrase (g_spellPhrases,
+  chanted false) when it is off. Papyrus SetNameOff / IsNameOff; the Grimoire line gains name off
+  and the spoken name before the phrases.
 - Threads: host callbacks only queue; a thread of our own hands them to SKSE's AddTask (Magelight
   forbids AddTask inside its frame). Everything touching a host runs as a task.
 - JS -> game: window.vcAction({a, args}). "close" and "addon" (api::menu_build / menu_change,

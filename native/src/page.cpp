@@ -93,14 +93,24 @@ namespace page
 		// game thread
 		void call_page(const json& a_message)
 		{
+			const auto kind = a_message.value("kind", std::string{});
 			if (!g_view || !g_ready) {
+				logs::info("page: \"{}\" not sent: the page has not loaded yet", kind);
 				return;
 			}
 			const auto text = a_message.dump(-1, ' ', false, json::error_handler_t::replace);
 			if (g_host == Host::Magelight) {
-				g_magelight->InteropCall(g_view, kReceiver, text.c_str());
+				// Magelight's InteropCall goes to window.magelight.on subscribers, not to window.vcReceive;
+				// calling the function ourselves works the same on every host version. The message goes in as
+				// a JS string literal (JSON of the text, ASCII only, so no line separators break the script).
+				const auto literal = json(text).dump(-1, ' ', true, json::error_handler_t::replace);
+				const auto script = std::format("window.{0}&&window.{0}({1});", kReceiver, literal);
+				g_magelight->InvokeJS(g_view, script.c_str());
 			} else if (g_host == Host::Prisma) {
 				g_prisma->InteropCall(g_view, kReceiver, text.c_str());
+			}
+			if (kind != "bind" && kind != "message") {
+				logs::info("page: sent \"{}\" ({} bytes)", kind, text.size());
 			}
 		}
 
@@ -166,6 +176,14 @@ namespace page
 				return;
 			}
 			const auto action = j.value("a", std::string{});
+			if (action == "log") {
+				// the page's own report (what it received, a script error)
+				logs::info("page says: {}", j.value("text", std::string{}));
+				return;
+			}
+			if (action != "addon") {
+				logs::info("page asks: {}", action);
+			}
 			if (action == "close") {
 				close();
 			} else if (action == "addon") {

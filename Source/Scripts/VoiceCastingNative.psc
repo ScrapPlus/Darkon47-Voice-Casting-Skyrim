@@ -106,6 +106,9 @@ Bool Function SetVoiceOff(String asKey, Bool abOff) Global Native
 ; for, shown or looked up (all characters; undo with False)
 Bool Function SetIncantationOff(Spell akSpell, Bool abOff) Global Native
 Bool Function IsIncantationOff(Spell akSpell) Global Native
+; 0.11.1: a spell not cast by saying its name (its incantation and the player's phrases still cast it)
+Bool Function SetNameOff(Spell akSpell, Bool abOff) Global Native
+Bool Function IsNameOff(Spell akSpell) Global Native
 
 ; ---- 0.11.0: the Magelight / Prisma UI page (VC_Page) ----
 ; to the page: one message (kinds "message", "bind", "state") or one list ("settings", "grimoire", "shouts")

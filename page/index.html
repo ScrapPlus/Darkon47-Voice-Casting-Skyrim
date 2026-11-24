@@ -76,8 +76,11 @@
   .spell .tag.off { color: var(--red); border-color: #6a3a32; }
   .phrases { padding: 0 12px 8px 26px; }
   .phrase { display: flex; align-items: center; gap: 8px; color: var(--text); padding: 2px 0; }
-  .phrase:before { content: "\201C"; color: var(--dim); }
   .phrase span { flex: 1; }
+  .phrase .kind { flex: 0 0 auto; width: 92px; color: var(--dim); font-size: 12px; }
+  .phrase.gone span { text-decoration: line-through; color: var(--dim); }
+  .phrase .note { flex: 0 0 auto; color: var(--dim); font-size: 12px; }
+  #state.waiting { color: var(--red); }
   .edit { border-top: 1px solid var(--line); padding: 10px 12px; background: var(--panel2); }
   .edit .line { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
   .edit .line input[type=text] { flex: 1; }
@@ -115,7 +118,7 @@
 (function () {
   "use strict";
   var MCM = window.VC_MCM || { pages: [] };
-  var S = { global: {}, mod: {}, dll: true, listening: false, grimoire: [], shouts: [], addons: null, drafts: {},
+  var S = { connected: false, global: {}, mod: {}, dll: true, listening: false, grimoire: [], shouts: [], addons: null, drafts: {},
             tab: 0, open: {}, filter: "", bind: null };
 
   function send(a, args) {
@@ -123,6 +126,8 @@
     if (typeof window.vcAction === "function") window.vcAction(msg);
   }
   function sendRaw(obj) { if (typeof window.vcAction === "function") window.vcAction(JSON.stringify(obj)); }
+  function report(text) { sendRaw({ a: "log", text: String(text).slice(0, 400) }); }
+  window.onerror = function (msg, src, line) { report("script error: " + msg + " (line " + line + ")"); };
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -299,7 +304,8 @@
     var list = el("div", "phrases");
     phrases.forEach(function (p) {
       var row = el("div", "phrase"), x = el("button", "small danger", "Remove");
-      row.appendChild(el("span", "", p + "”"));
+      row.appendChild(el("span", "kind", "Your phrase"));
+      row.appendChild(el("span", "", "“" + p + "”"));
       x.onclick = function (e) { e.stopPropagation(); send("unbind", [key, p]); };
       row.appendChild(x);
       list.appendChild(row);
@@ -307,26 +313,46 @@
     card.appendChild(list);
   }
 
+  // a spell's own words: its generated incantation and its name, each removable and restorable
+  function baseRow(list, kind, text, gone, globalOff, onRemove, onRestore) {
+    var row = el("div", "phrase base" + (gone || globalOff ? " gone" : ""));
+    row.appendChild(el("span", "kind", kind));
+    row.appendChild(el("span", "", text));
+    if (globalOff) {
+      row.appendChild(el("span", "note", kind === "Name" ? "names are off for every spell" : "incantations are off for every spell"));
+    } else if (S.dll) {
+      var b = el("button", "small" + (gone ? "" : " danger"), gone ? "Restore" : "Remove");
+      b.onclick = function (e) { e.stopPropagation(); (gone ? onRestore : onRemove)(); };
+      row.appendChild(b);
+    }
+    list.appendChild(row);
+  }
+
   function spellCard(r) {
     var card = el("div", "spell"), head = el("div", "head");
     head.appendChild(el("span", "name", r.title));
     if (r.holder) head.appendChild(el("span", "tag off", r.holder === "player" ? "not voice-cast" : "held off by " + r.holder));
-    else if (r.off) head.appendChild(el("span", "tag off", "incantation off"));
-    if (r.shown) head.appendChild(el("span", "code", r.shown));
+    else if (r.off && (r.nameOff || !r.said) && !r.phrases.length) head.appendChild(el("span", "tag off", "nothing casts it"));
+    if (r.shown && !r.off) head.appendChild(el("span", "code", r.shown));
     head.onclick = function () { S.open[r.key] = !S.open[r.key]; render(); };
     card.appendChild(head);
+    if (!r.holder) {
+      var base = el("div", "phrases");
+      if (r.code) {
+        baseRow(base, "Incantation", r.shown || r.code, r.off, S.global["2059"] === 0,
+          function () { ask("Stop " + r.title + " answering to its incantation, " + (r.shown || r.code) + "?\n\nIts name and your phrases still cast it. The incantation stays reserved, so Restore gives the same one back. This applies to all your characters.", "Remove", function () { send("incant", [r.key, r.title, "0"]); }); },
+          function () { send("incant", [r.key, r.title, "1"]); });
+      }
+      if (r.said) {
+        baseRow(base, "Name", r.said, r.nameOff, S.global["2058"] === 0,
+          function () { ask("Stop " + r.title + " answering to its name, \u201C" + r.said + "\u201D?\n\nIts incantation and your phrases still cast it. This applies to all your characters.", "Remove", function () { send("name", [r.key, r.title, "0"]); }); },
+          function () { send("name", [r.key, r.title, "1"]); });
+      }
+      card.appendChild(base);
+    }
     phraseList(card, r.key, r.phrases);
     if (S.open[r.key]) {
       var opts = el("div", "edit");
-      if (r.code) {
-        var l1 = el("div", "line");
-        l1.appendChild(el("span", "label", "Its incantation casts it"));
-        l1.appendChild(switchEl(!r.off, !S.dll || !!r.holder, function (v) {
-          if (!v) ask("Stop listening for " + r.title + "'s incantation?\n\nIts name and your phrases still cast it. The incantation stays reserved, so you get the same one back if you switch it on again. This applies to all your characters.", "Stop", function () { send("incant", [r.key, r.title, "0"]); });
-          else send("incant", [r.key, r.title, "1"]);
-        }));
-        opts.appendChild(l1);
-      }
       var l2 = el("div", "line"), mine = !r.holder || r.holder.indexOf("player") >= 0;
       l2.appendChild(el("span", "label", "Voice-cast this spell" + (mine ? "" : " (held off by " + r.holder + ")")));
       l2.appendChild(switchEl(!r.holder, !S.dll || !mine, function (v) {
@@ -383,10 +409,10 @@
       if (!S.grimoire.length) { listTarget.appendChild(el("div", "empty", "No voice-castable spells known yet (or your spells are still being read: Update my spells).")); return; }
       var groups = {};
       rows.forEach(function (r) {
-        var g = r.holder ? "Not voice-cast" : r.off ? "Incantation off (your phrases only)" : SCHOOLS[r.group] || SCHOOLS[5];
+        var g = r.holder ? "Not voice-cast" : SCHOOLS[r.group] || SCHOOLS[5];
         (groups[g] = groups[g] || []).push(r);
       });
-      SCHOOLS.concat(["Incantation off (your phrases only)", "Not voice-cast"]).forEach(function (g) {
+      SCHOOLS.concat(["Not voice-cast"]).forEach(function (g) {
         if (!groups[g]) return;
         var sec = el("div", "school");
         sec.appendChild(el("h2", "", g + " (" + groups[g].length + ")"));
@@ -496,7 +522,9 @@
       t.onclick = function () { if (S.tab !== i) { S.tab = i; S.filter = ""; body.scrollTop = 0; scroll = 0; render(); } };
       tabs.appendChild(t);
     });
-    document.getElementById("state").textContent = !S.dll ? "VoiceCasting.dll not loaded" : S.listening ? "Listening" : "Not listening";
+    var st = document.getElementById("state");
+    st.className = "state" + (S.connected ? "" : " waiting");
+    st.textContent = !S.connected ? "Waiting for the game..." : !S.dll ? "VoiceCasting.dll not loaded" : S.listening ? "Listening" : "Not listening";
     body.innerHTML = "";
     listTarget = null;
     var page = P[S.tab];
@@ -504,7 +532,7 @@
     if (page.name === "Grimoire") {
       var top = el("div", "tools"), upd = el("button", "", "Update my spells");
       upd.onclick = function () { send("call", ["UpdateSpells"]); };
-      top.appendChild(el("span", "help", "Every spell you know, its incantation and the phrases you bound to it. Select a spell to add or remove phrases (typed or said aloud), switch its incantation off or stop voice-casting it."));
+      top.appendChild(el("span", "help", "Every spell you know, its incantation and the phrases you bound to it. Select a spell to add or remove phrases (typed or said aloud), or stop voice-casting it. Remove takes off a phrase of yours, the spell\u2019s incantation or its name; Restore brings the incantation or name back."));
       top.appendChild(upd);
       body.appendChild(top);
       body.appendChild(searchBox(body, "find a spell, incantation or phrase"));
@@ -538,7 +566,10 @@
 
   window.vcReceive = function (raw) {
     var m;
-    try { m = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (e) { return; }
+    try { m = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (e) { report("unreadable message: " + e); return; }
+    if (m.kind === "state" || m.kind === "settings" || m.kind === "grimoire" || m.kind === "shouts")
+      report("received " + m.kind + (m.lines ? " (" + m.lines.length + " lines)" : ""));
+    if (m.kind !== "message" && m.kind !== "opened") S.connected = true;
     switch (m.kind) {
       case "opened":
         S.addons = null;
@@ -562,7 +593,8 @@
         S.grimoire = (m.lines || []).map(function (l) {
           var p = l.split("\t");
           return { key: p[0], title: p[1] || "", shown: p[2] || "", code: p[3] || "", group: parseInt(p[4], 10) || 0,
-                   holder: p[5] || "", off: p[6] === "1", phrases: p.slice(7).filter(function (x) { return x; }) };
+                   holder: p[5] || "", off: p[6] === "1", nameOff: p[7] === "1", said: p[8] || "",
+                   phrases: p.slice(9).filter(function (x) { return x; }) };
         });
         break;
       case "shouts":
@@ -589,10 +621,7 @@
     render();
   };
 
-  // Prisma UI's InteropCall calls window.vcReceive itself; Magelight UI's goes to the channel's
-  // window.magelight.on subscribers instead (and holds what came before this subscription)
-  if (window.magelight && typeof window.magelight.on === "function") window.magelight.on("vcReceive", window.vcReceive);
-
+  // Prisma UI's InteropCall calls window.vcReceive; on Magelight UI the game calls it directly (InvokeJS)
   render();
   // the host adds window.vcAction once the page has loaded: ask for everything as soon as it is there
   var tries = 0, wait = setInterval(function () {

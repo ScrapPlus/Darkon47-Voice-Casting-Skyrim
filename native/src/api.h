@@ -168,6 +168,11 @@ namespace api
 	bool incantation_off(const std::string& a_key);
 	bool incantation_off(const RE::SpellItem* a_spell);
 	bool set_incantation_off(RE::SpellItem* a_spell, bool a_off);
+	// 0.11.1: a spell not cast by saying its name (its incantation and the player's phrases still
+	// cast it); kept with the deregistrations (all characters)
+	bool name_off(const std::string& a_key);
+	bool name_off(const RE::SpellItem* a_spell);
+	bool set_name_off(RE::SpellItem* a_spell, bool a_off);
 	// bumps on every change to registration or incantations, so Papyrus knows to reread its lists
 	std::int32_t epoch();
 	void bump_epoch();

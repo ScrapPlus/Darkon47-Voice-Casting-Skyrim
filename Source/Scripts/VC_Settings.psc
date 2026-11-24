@@ -143,6 +143,21 @@ String Function IncantationOn(Spell akSpell, String asKey, String asTitle, Bool 
     Return "Done. " + asTitle + " answers to its name and your phrases."
 EndFunction
 
+; 0.11.1: saying the spell's name casts it (on) or not (off); its incantation and phrases stay
+String Function NameOn(Spell akSpell, String asKey, String asTitle, Bool abOn) Global
+    If !HasDll()
+        Return "This needs VoiceCasting.dll, which is not loaded."
+    EndIf
+    VoiceCastingNative.SetNameOff(akSpell, !abOn)
+    If abOn
+        Return "Saying \"" + akSpell.GetName() + "\" casts it again."
+    EndIf
+    If VoiceCastingNative.IsIncantationOff(akSpell) && VC_Core.Get().PhraseCount(asKey) == 0
+        Return "Done. " + asTitle + " now has nothing to answer to: add a phrase, or restore its incantation or name."
+    EndIf
+    Return "Done. Saying its name no longer casts " + asTitle + "."
+EndFunction
+
 ; aiMode 1 words, 2 chant: listens at once, with the menu open
 Function StartBind(String asKey, String asTitle, Int aiMode) Global
     VC_Core.Get().RequestBind(asKey, asTitle, aiMode)

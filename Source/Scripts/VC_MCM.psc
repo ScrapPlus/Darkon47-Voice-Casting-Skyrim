@@ -400,6 +400,7 @@ Function BuildEditor()
             AddTextOption("Incantation", VoiceCastingNative.ShownCode(code), OPTION_FLAG_DISABLED)
             AddToggleOptionST("VCE_INCANT", "Its incantation casts it", !VoiceCastingNative.IsIncantationOff(sp), FlagIf(!dll || holder != ""))
         EndIf
+        AddToggleOptionST("VCE_NAME", "Saying \"" + sp.GetName() + "\" casts it", !VoiceCastingNative.IsNameOff(sp), FlagIf(!dll || holder != ""))
         If holder == "" || StringUtil.Find(holder, "player") >= 0
             AddToggleOptionST("VCE_VOICE", "Voice-cast this spell", holder == "", FlagIf(!dll))
         Else
@@ -458,6 +459,13 @@ Function EditorSelect()
         EndIf
         Say(VC_Settings.IncantationOn(sp, eKey, eTitle, on))
         ForcePageReset()
+    ElseIf s == "VCE_NAME"
+        Bool nameOn = VoiceCastingNative.IsNameOff(sp) ; off now: switch it on
+        If !nameOn && !ShowMessage("Stop casting " + eTitle + " by saying its name?\n\nIts incantation and your phrases still cast it. This applies to all your characters.", true, "Stop", "Cancel")
+            Return
+        EndIf
+        Say(VC_Settings.NameOn(sp, eKey, eTitle, nameOn))
+        ForcePageReset()
     ElseIf s == "VCE_VOICE"
         If VoiceCastingNative.DeregisteredBy(sp) != ""
             Say(VC_Settings.Reregister(sp, eTitle))
@@ -508,6 +516,8 @@ Function EditorHighlight()
         SetInfoText("Back to the whole list.")
     ElseIf s == "VCE_INCANT"
         SetInfoText("On: saying its generated incantation casts it. Off: only its name and your own phrases do. Its incantation stays reserved either way. Applies to all characters.")
+    ElseIf s == "VCE_NAME"
+        SetInfoText("On: saying the spell's name casts it (when names are on, on the Spell Casting page). Off: only its incantation and your own phrases do. Applies to all characters.")
     ElseIf s == "VCE_VOICE"
         SetInfoText("Off: the spell isn't listened for at all and its card shows no incantation. Applies to all characters.")
     ElseIf s == "VCE_SHOUTON"

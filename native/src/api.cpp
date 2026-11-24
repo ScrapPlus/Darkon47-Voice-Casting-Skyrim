@@ -63,6 +63,7 @@ namespace api
 		// lowercase key -> who holds its deregistration
 		std::unordered_map<std::string, std::set<std::string>> g_deregistered;
 		std::set<std::string>                                  g_incantationOff;   // lowercase keys: no generated incantation
+		std::set<std::string>                                  g_nameOff;          // lowercase keys: not cast by saying its name (0.11.1)
 		std::map<std::string, float>                           g_modifierHold;     // owner -> seconds (SetModifierHold)
 		std::unordered_map<std::string, std::string>           g_scriptOverrides;  // SetIncantation
 		std::unordered_map<std::string, std::string>           g_hookOverrides;    // registration hooks
@@ -135,6 +136,11 @@ namespace api
 			auto& quiet = doc["noIncantation"] = nlohmann::ordered_json::array();
 			for (const auto& key : g_incantationOff) {
 				quiet.push_back(key);
+			}
+			// spells whose name the player took off (0.11.1)
+			auto& nameless = doc["noName"] = nlohmann::ordered_json::array();
+			for (const auto& key : g_nameOff) {
+				nameless.push_back(key);
 			}
 			std::error_code ec;
 			fs::create_directories(player_file().parent_path(), ec);
@@ -438,7 +444,14 @@ namespace api
 					}
 				}
 			}
-			logs::info("api: {} spells you took out of voice casting, {} without their incantation", g_deregistered.size(), g_incantationOff.size());
+			if (const auto nameless = doc.find("noName"); nameless != doc.end() && nameless->is_array()) {
+				for (const auto& key : *nameless) {
+					if (key.is_string()) {
+						g_nameOff.insert(incant::lower(key.get<std::string>()));
+					}
+				}
+			}
+			logs::info("api: {} spells you took out of voice casting, {} without their incantation, {} without their name", g_deregistered.size(), g_incantationOff.size(), g_nameOff.size());
 		} catch (const std::exception& e) {
 			logs::warn("api: {} unreadable ({})", player_file().string(), e.what());
 		}
@@ -604,6 +617,36 @@ namespace api
 		incant::republish();
 		hearing::refresh_phrases();
 		announce(a_off ? "incantation off" : "incantation on", a_spell);
+		return true;
+	}
+
+	bool name_off(const std::string& a_key)
+	{
+		std::scoped_lock lock(g_lock);
+		return g_nameOff.contains(a_key);
+	}
+
+	bool name_off(const RE::SpellItem* a_spell)
+	{
+		return a_spell && name_off(key_of(a_spell));
+	}
+
+	bool set_name_off(RE::SpellItem* a_spell, bool a_off)
+	{
+		const auto key = key_of(a_spell);
+		if (key.empty()) {
+			return false;
+		}
+		{
+			std::scoped_lock lock(g_lock);
+			if (a_off ? !g_nameOff.insert(key).second : !g_nameOff.erase(key)) {
+				return true;  // already so
+			}
+			save_player_deregistrations();
+		}
+		bump_epoch();
+		logs::info("api: {} {} its name", display_key(a_spell), a_off ? "is no longer cast by" : "is cast by");
+		hearing::refresh_phrases();
 		return true;
 	}
 
