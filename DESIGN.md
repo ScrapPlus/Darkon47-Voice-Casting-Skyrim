@@ -1380,6 +1380,10 @@ waits for the MCM and would hang when the other page calls it.
   InvokeJS ("window.vcReceive&&window.vcReceive(<JSON string literal>)", ASCII-escaped), which
   does not depend on the channel; Prisma keeps InteropCall. The page reports what it received
   and any script error back ({a:"log"}), and page.cpp logs each request and answer.
+- Case (0.11.4): strings from Papyrus pass through the game's case-insensitive BSFixedString pool,
+  so a literal like "state" or a split-off "off" can come back as "State" / "Off" (whichever
+  spelling was interned first, by any mod). page::event / page::list lowercase the kind, and the
+  page lowercases kinds, the state keys, bind phases, shout states and holders before comparing.
 - Voice training (0.11.3, train.cpp): recog::trial reports the next finished phrase once as
   Kind::kTrial, matched against the live grammar as in play (no running guess fires, nothing is
   cast), or a timed-out kTrial after 10 s; SPEI_FALSE_RECOGNITION is a miss. For ordinary words the

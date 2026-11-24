@@ -1,4 +1,10 @@
-# Voice Casting changelog: 0.8.5 to 0.11.3
+# Voice Casting changelog: 0.8.5 to 0.11.4
+
+## 0.11.4
+- **Fixed: the Magelight / Prisma page showed no spells and every setting off.** The game's answers
+  reached the page but were thrown away: Skyrim keeps one case-blind copy of each piece of text, so
+  "grimoire" could arrive as "Grimoire" when another mod had used that spelling first, and the page
+  only knew the lowercase names. It now ignores case.
 
 ## 0.11.3
 - **Voice training.** A new Voice Training page (in the MCM and on the Magelight / Prisma page)

@@ -690,6 +690,7 @@
   function parseState(text) {
     text.split(";").forEach(function (kv) {
       var p = kv.split("=");
+      p[0] = p[0].toLowerCase();
       if (p[0] === "dll") S.dll = p[1] === "1";
       if (p[0] === "listening") S.listening = p[1] === "1";
     });
@@ -698,6 +699,8 @@
   window.vcReceive = function (raw) {
     var m;
     try { m = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (e) { report("unreadable message: " + e); return; }
+    // the game's strings are case-blind (Papyrus may send "Grimoire" for "grimoire")
+    m.kind = String(m.kind || "").toLowerCase();
     if (m.kind === "state" || m.kind === "settings" || m.kind === "grimoire" || m.kind === "shouts")
       report("received " + m.kind + (m.lines ? " (" + m.lines.length + " lines)" : ""));
     if (m.kind !== "message" && m.kind !== "opened") S.connected = true;
@@ -716,6 +719,7 @@
           var p = l.split("|");
           if (p.length < 3) return;
           var v = p.slice(2).join("|");
+          p[0] = p[0].toLowerCase();
           if (p[0] === "global") S.global[p[1]] = parseFloat(v);
           else S.mod[p[1]] = p[1].charAt(0) === "s" ? v : parseFloat(v);
         });
@@ -724,21 +728,21 @@
         S.grimoire = (m.lines || []).map(function (l) {
           var p = l.split("\t");
           return { key: p[0], title: p[1] || "", shown: p[2] || "", code: p[3] || "", group: parseInt(p[4], 10) || 0,
-                   holder: p[5] || "", off: p[6] === "1", nameOff: p[7] === "1", said: p[8] || "",
+                   holder: (p[5] || "").toLowerCase(), off: p[6] === "1", nameOff: p[7] === "1", said: p[8] || "",
                    phrases: p.slice(9).filter(function (x) { return x; }) };
         });
         break;
       case "shouts":
         S.shouts = (m.lines || []).filter(function (l) { return l; }).map(function (l) {
           var p = l.split("\t");
-          return { key: p[0], title: p[1] || "", kind: p[2] || "", off: p[3] === "off", said: p[4] || "",
+          return { key: p[0], title: p[1] || "", kind: (p[2] || "").toLowerCase(), off: (p[3] || "").toLowerCase() === "off", said: p[4] || "",
                    phrases: p.slice(5).filter(function (x) { return x; }) };
         });
         break;
       case "bind":
         var b = (m.text || "").split("|");
         // "listening|key|text": the key holds a bar of its own
-        var phase = b[0], key = b[1] + "|" + b[2], text = b.slice(3).join("|");
+        var phase = (b[0] || "").toLowerCase(), key = b[1] + "|" + b[2], text = b.slice(3).join("|");
         S.bind = { key: key, text: text, done: phase === "done" };
         if (S.bind.done) send(listKind === "shouts" ? "shouts" : "grimoire");
         break;

@@ -150,6 +150,12 @@ namespace page
 			call_page(out);
 		}
 
+		std::string lowercase(std::string a_text)
+		{
+			std::ranges::transform(a_text, a_text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return a_text;
+		}
+
 		std::string as_text(const json& a_value)
 		{
 			if (a_value.is_string()) {
@@ -448,14 +454,16 @@ namespace page
 		post([message = std::move(a_message)] { call_page(message); });
 	}
 
+	// Papyrus hands strings through the game's case-blind string table: "state" comes back as
+	// "State" when another script used that spelling first, so a kind from Papyrus is lowercased
 	void event(const std::string& a_kind, const std::string& a_text)
 	{
-		post([kind = a_kind, text = a_text] { call_page({ { "kind", kind }, { "text", text } }); });
+		post([kind = lowercase(a_kind), text = a_text] { call_page({ { "kind", kind }, { "text", text } }); });
 	}
 
 	void list(const std::string& a_kind, const std::vector<std::string>& a_lines)
 	{
-		post([kind = a_kind, lines = a_lines] { call_page({ { "kind", kind }, { "lines", lines } }); });
+		post([kind = lowercase(a_kind), lines = a_lines] { call_page({ { "kind", kind }, { "lines", lines } }); });
 	}
 
 	std::vector<std::string> args(std::int32_t a_request)
