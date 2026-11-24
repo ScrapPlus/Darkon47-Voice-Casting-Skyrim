@@ -1363,7 +1363,7 @@ phrase: VC_Core.RemoveBinding), "Type it" (VC_Core.BindTyped: TidyPhrase, BindPr
 opens the microphone by itself (listen.cpp `should_pause` only gates listening), so the game stays
 paused. CaptureNext times out with WaitMenuMode (Utility.Wait never returns in a menu). Prompts are
 notifications outside menus and always VC_Core.BindStatus(key) (the editor's row; SkyUI can't redraw
-itself from an event) and PageEvent("bind", "listening|done|key|text") for the page.
+itself from an event) and PageEvent("vc_bind", "vc_listening|vc_done|key|text") for the page.
 
 **VC_Settings** holds the actions both menus share and returns their messages: SkyUI's ShowMessage
 waits for the MCM and would hang when the other page calls it.
@@ -1384,6 +1384,11 @@ waits for the MCM and would hang when the other page calls it.
   so a literal like "state" or a split-off "off" can come back as "State" / "Off" (whichever
   spelling was interned first, by any mod). page::event / page::list lowercase the kind, and the
   page lowercases kinds, the state keys, bind phases, shout states and holders before comparing.
+- Prefix (0.11.5): every tag the page reads starts "vc_" (kinds vc_state, vc_settings, vc_grimoire,
+  vc_shouts, vc_bind, vc_message, vc_opened, vc_train, vc_addons; state keys vc_dll, vc_listening,
+  vc_mcm; settings sources vc_global / vc_mod; bind phases vc_listening / vc_done; shout states
+  vc_on / vc_off). Only this mod interns those spellings, so the string table keeps them lowercase.
+  The page's requests to the game keep their plain names: Papyrus compares them case-blind.
 - Voice training (0.11.3, train.cpp): recog::trial reports the next finished phrase once as
   Kind::kTrial, matched against the live grammar as in play (no running guess fires, nothing is
   cast), or a timed-out kTrial after 10 s; SPEI_FALSE_RECOGNITION is a miss. For ordinary words the

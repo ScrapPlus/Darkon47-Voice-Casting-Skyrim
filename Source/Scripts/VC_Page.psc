@@ -66,7 +66,7 @@ EndFunction
 
 Function Message(String asText) Global
     If asText != ""
-        VoiceCastingNative.PageEvent("message", asText)
+        VoiceCastingNative.PageEvent("vc_message", asText)
     EndIf
 EndFunction
 
@@ -80,7 +80,7 @@ Function SendAll() Global
     If core.CastMode
         listening = "1"
     EndIf
-    VoiceCastingNative.PageEvent("state", "dll=" + dll + ";listening=" + listening + ";mcm=" + (MCM.IsInstalled() as Int))
+    VoiceCastingNative.PageEvent("vc_state", "vc_dll=" + dll + ";vc_listening=" + listening + ";vc_mcm=" + (MCM.IsInstalled() as Int))
     SendSettings()
     SendLists()
 EndFunction
@@ -90,14 +90,16 @@ Function SendLists() Global
     SendShouts()
 EndFunction
 
-; "global|<form>|<value>" for VoiceCasting.esp's globals, "mod|<id>|<value>" for MCM Helper's settings
+; "vc_global|<form>|<value>" for VoiceCasting.esp's globals, "vc_mod|<id>|<value>" for MCM Helper's settings.
+; Every tag the page reads starts "vc_": Papyrus strings share the game's case-blind string table,
+; so a plain word like "state" comes back spelled however another mod spelled it first.
 Function SendSettings() Global
     String[] lines = PapyrusUtil.StringArray(0)
     Int formId = 0x803
     While formId <= 0x81F
         GlobalVariable g = Game.GetFormFromFile(formId, "VoiceCasting.esp") as GlobalVariable
         If g
-            lines = PapyrusUtil.PushString(lines, "global|" + formId + "|" + g.GetValue())
+            lines = PapyrusUtil.PushString(lines, "vc_global|" + formId + "|" + g.GetValue())
         EndIf
         formId += 1
     EndWhile
@@ -116,10 +118,10 @@ Function SendSettings() Global
         Else
             value = MCM.GetModSettingString("VoiceCasting", id)
         EndIf
-        lines = PapyrusUtil.PushString(lines, "mod|" + id + "|" + value)
+        lines = PapyrusUtil.PushString(lines, "vc_mod|" + id + "|" + value)
         i += 1
     EndWhile
-    VoiceCastingNative.PageList("settings", lines)
+    VoiceCastingNative.PageList("vc_settings", lines)
 EndFunction
 
 ; asSource "global" (asId the form, decimal) or "mod" (asId MCM Helper's id); asType bool, int, float
@@ -245,7 +247,7 @@ Function SendGrimoire() Global
         lines[i] = line
         i += 1
     EndWhile
-    VoiceCastingNative.PageList("grimoire", lines)
+    VoiceCastingNative.PageList("vc_grimoire", lines)
 EndFunction
 
 ; school by incantation root (VC_MCM.GroupOf): 0-4, 5 for no incantation
@@ -263,7 +265,7 @@ EndFunction
 ; one line per shout or power: key, name, kind, on/off, what is listened for, then its bound phrases
 Function SendShouts() Global
     If !VC_Settings.HasDll()
-        VoiceCastingNative.PageList("shouts", PapyrusUtil.StringArray(0))
+        VoiceCastingNative.PageList("vc_shouts", PapyrusUtil.StringArray(0))
         Return
     EndIf
     VC_Core core = VC_Core.Get()
@@ -292,5 +294,5 @@ Function SendShouts() Global
         EndIf
         i += 1
     EndWhile
-    VoiceCastingNative.PageList("shouts", lines)
+    VoiceCastingNative.PageList("vc_shouts", lines)
 EndFunction

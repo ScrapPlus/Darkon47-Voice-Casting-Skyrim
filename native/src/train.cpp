@@ -63,7 +63,7 @@ namespace training
 					{ "missHeard", it.missHeard }, { "missLabel", it.missLabel }, { "missNothing", it.missNothing },
 					{ "nothing", it.nothing } });
 			}
-			return { { "kind", "train" }, { "active", g_active }, { "phase", g_phase }, { "mode", g_mode }, { "index", g_index }, { "rep", g_rep }, { "reps", g_reps },
+			return { { "kind", "vc_train" }, { "active", g_active }, { "phase", g_phase }, { "mode", g_mode }, { "index", g_index }, { "rep", g_rep }, { "reps", g_reps },
 				{ "auto", g_auto }, { "adapt", g_adapt }, { "hit", g_lastHit }, { "items", std::move(items) } };
 		}
 

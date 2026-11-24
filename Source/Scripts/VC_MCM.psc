@@ -1015,7 +1015,7 @@ Function ReadShoutsAndPowers()
             sKeys[i] = parts[0] + "|" + parts[1]
             sNames[i] = parts[2]
             sKinds[i] = parts[3]
-            sOff[i] = parts[4] == "off"
+            sOff[i] = parts[4] == "vc_off"
             If parts.Length >= 6
                 sSaid[i] = parts[5]
             EndIf

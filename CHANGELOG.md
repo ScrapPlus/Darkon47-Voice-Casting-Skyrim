@@ -1,4 +1,9 @@
-# Voice Casting changelog: 0.8.5 to 0.11.4
+# Voice Casting changelog: 0.8.5 to 0.11.5
+
+## 0.11.5
+- Every tag the game sends the Magelight / Prisma page now starts with "vc_" (vc_grimoire,
+  vc_settings and so on), so no other mod's spelling of a plain word can clash with ours. Nothing
+  you see changes.
 
 ## 0.11.4
 - **Fixed: the Magelight / Prisma page showed no spells and every setting off.** The game's answers

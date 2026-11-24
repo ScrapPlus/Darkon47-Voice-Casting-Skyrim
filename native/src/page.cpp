@@ -139,7 +139,7 @@ namespace page
 		void send_addon(std::int32_t a_page, const std::string& a_message = {})
 		{
 			const auto titles = api::menu_pages();
-			json       out{ { "kind", "addons" }, { "pages", titles }, { "page", a_page }, { "message", a_message } };
+			json       out{ { "kind", "vc_addons" }, { "pages", titles }, { "page", a_page }, { "message", a_message } };
 			json       rows = json::array();
 			if (a_page >= 0 && a_page < static_cast<std::int32_t>(titles.size())) {
 				for (const auto& o : api::menu_build(a_page)) {
@@ -200,7 +200,7 @@ namespace page
 					const auto reply = training::start(j.value("mode", std::string("all")), j.value("reps", 2), j.value("adapt", true), true, j.value("key", std::string{}),
 						j.value("text", std::string{}));
 					if (!reply.empty()) {
-						call_page({ { "kind", "message" }, { "text", reply } });
+						call_page({ { "kind", "vc_message" }, { "text", reply } });
 					}
 				} else if (what == "next") {
 					training::next();
@@ -423,7 +423,7 @@ namespace page
 				}
 			}
 			g_open = true;
-			call_page({ { "kind", "opened" } });
+			call_page({ { "kind", "vc_opened" } });
 			to_papyrus("opened", {});
 		});
 	}

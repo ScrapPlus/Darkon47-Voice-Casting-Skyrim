@@ -691,40 +691,41 @@
     text.split(";").forEach(function (kv) {
       var p = kv.split("=");
       p[0] = p[0].toLowerCase();
-      if (p[0] === "dll") S.dll = p[1] === "1";
-      if (p[0] === "listening") S.listening = p[1] === "1";
+      if (p[0] === "vc_dll") S.dll = p[1] === "1";
+      if (p[0] === "vc_listening") S.listening = p[1] === "1";
     });
   }
 
   window.vcReceive = function (raw) {
     var m;
     try { m = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (e) { report("unreadable message: " + e); return; }
-    // the game's strings are case-blind (Papyrus may send "Grimoire" for "grimoire")
+    // every tag from the game starts "vc_", so no other mod's spelling of a plain word like "state"
+    // can recase it in the game's case-blind string table; lowercased as well, to be safe
     m.kind = String(m.kind || "").toLowerCase();
-    if (m.kind === "state" || m.kind === "settings" || m.kind === "grimoire" || m.kind === "shouts")
+    if (m.kind === "vc_state" || m.kind === "vc_settings" || m.kind === "vc_grimoire" || m.kind === "vc_shouts")
       report("received " + m.kind + (m.lines ? " (" + m.lines.length + " lines)" : ""));
-    if (m.kind !== "message" && m.kind !== "opened") S.connected = true;
+    if (m.kind !== "vc_message" && m.kind !== "vc_opened") S.connected = true;
     switch (m.kind) {
-      case "opened":
+      case "vc_opened":
         S.addons = null;
         break;
-      case "state":
+      case "vc_state":
         parseState(m.text || "");
         break;
-      case "message":
+      case "vc_message":
         toast(m.text);
         return;
-      case "settings":
+      case "vc_settings":
         (m.lines || []).forEach(function (l) {
           var p = l.split("|");
           if (p.length < 3) return;
           var v = p.slice(2).join("|");
           p[0] = p[0].toLowerCase();
-          if (p[0] === "global") S.global[p[1]] = parseFloat(v);
+          if (p[0] === "vc_global") S.global[p[1]] = parseFloat(v);
           else S.mod[p[1]] = p[1].charAt(0) === "s" ? v : parseFloat(v);
         });
         break;
-      case "grimoire":
+      case "vc_grimoire":
         S.grimoire = (m.lines || []).map(function (l) {
           var p = l.split("\t");
           return { key: p[0], title: p[1] || "", shown: p[2] || "", code: p[3] || "", group: parseInt(p[4], 10) || 0,
@@ -732,21 +733,21 @@
                    phrases: p.slice(9).filter(function (x) { return x; }) };
         });
         break;
-      case "shouts":
+      case "vc_shouts":
         S.shouts = (m.lines || []).filter(function (l) { return l; }).map(function (l) {
           var p = l.split("\t");
-          return { key: p[0], title: p[1] || "", kind: (p[2] || "").toLowerCase(), off: (p[3] || "").toLowerCase() === "off", said: p[4] || "",
+          return { key: p[0], title: p[1] || "", kind: (p[2] || "").toLowerCase(), off: (p[3] || "").toLowerCase() === "vc_off", said: p[4] || "",
                    phrases: p.slice(5).filter(function (x) { return x; }) };
         });
         break;
-      case "bind":
+      case "vc_bind":
         var b = (m.text || "").split("|");
-        // "listening|key|text": the key holds a bar of its own
+        // "vc_listening|key|text": the key holds a bar of its own
         var phase = (b[0] || "").toLowerCase(), key = b[1] + "|" + b[2], text = b.slice(3).join("|");
-        S.bind = { key: key, text: text, done: phase === "done" };
+        S.bind = { key: key, text: text, done: phase === "vc_done" };
         if (S.bind.done) send(listKind === "shouts" ? "shouts" : "grimoire");
         break;
-      case "train":
+      case "vc_train":
         var was = S.train;
         S.train = m;
         if (was && was.active && !m.active && m.mode !== "one" && m.phase === "done") {
@@ -755,7 +756,7 @@
           toast("Training done: " + th + " of " + tt + " tries heard right. The results are on the Voice Training page.");
         }
         break;
-      case "addons":
+      case "vc_addons":
         S.addons = { pages: m.pages || [], page: m.page || 0, rows: m.rows || [] };
         if (m.message) toast(m.message);
         break;

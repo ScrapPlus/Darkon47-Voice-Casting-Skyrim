@@ -1004,11 +1004,11 @@ Function BindSay(String asText, Bool abDone)
         Debug.Notification(asText)
     EndIf
     If SKSE.GetPluginVersion("VoiceCasting") > 0
-        String phase = "listening"
+        String phase = "vc_listening"
         If abDone
-            phase = "done"
+            phase = "vc_done"
         EndIf
-        VoiceCastingNative.PageEvent("bind", phase + "|" + bindStatusKey + "|" + asText)
+        VoiceCastingNative.PageEvent("vc_bind", phase + "|" + bindStatusKey + "|" + asText)
     EndIf
 EndFunction
 

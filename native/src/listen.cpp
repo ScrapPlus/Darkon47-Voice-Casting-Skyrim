@@ -1693,7 +1693,7 @@ namespace hearing
 						said += (said.empty() ? "" : "; ") + std::string(shout->GetName());
 					}
 				}
-				lines.push_back(std::format("shout:{}|{}|shout|{}|{}", key, shout->GetName() ? shout->GetName() : "", api::player_off(incant::lower("shout:" + key)) ? "off" : "on", said));
+				lines.push_back(std::format("shout:{}|{}|shout|{}|{}", key, shout->GetName() ? shout->GetName() : "", api::player_off(incant::lower("shout:" + key)) ? "vc_off" : "vc_on", said));
 			}
 			for (auto* power : powers) {
 				const auto key = form_key(power);
@@ -1706,7 +1706,7 @@ namespace hearing
 					said = power->GetName();
 				}
 				const bool lesser = power->GetSpellType() == RE::MagicSystem::SpellType::kLesserPower;
-				lines.push_back(std::format("power:{}|{}|{}|{}|{}", key, power->GetName(), lesser ? "lesser power" : "power", api::player_off(incant::lower("power:" + key)) ? "off" : "on", said));
+				lines.push_back(std::format("power:{}|{}|{}|{}|{}", key, power->GetName(), lesser ? "lesser power" : "power", api::player_off(incant::lower("power:" + key)) ? "vc_off" : "vc_on", said));
 			}
 			{
 				std::scoped_lock lock(g_phraseLock);
