@@ -94,6 +94,10 @@
   #modal .text { white-space: pre-wrap; margin-bottom: 14px; }
   #modal .buttons { text-align: right; }
   #modal .buttons button { margin-left: 8px; }
+  textarea { width: 100%; margin-top: 6px; background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    padding: 8px; font: inherit; font-size: 14px; line-height: 1.45; resize: vertical; }
+  textarea:focus { outline: none; border-color: var(--gold); }
+  .textbox .line { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
   .swatch { width: 22px; height: 22px; border: 1px solid var(--line); flex: none; }
 </style>
 </head>
@@ -111,7 +115,7 @@
 (function () {
   "use strict";
   var MCM = window.VC_MCM || { pages: [] };
-  var S = { global: {}, mod: {}, dll: true, listening: false, grimoire: [], shouts: [], addons: null,
+  var S = { global: {}, mod: {}, dll: true, listening: false, grimoire: [], shouts: [], addons: null, drafts: {},
             tab: 0, open: {}, filter: "", bind: null };
 
   function send(a, args) {
@@ -447,6 +451,22 @@
         main.appendChild(sw); main.appendChild(ci);
       } else if (o.type === "info") {
         main.appendChild(el("span", "value", o.value));
+      } else if (o.type === "textarea") {
+        // multi-line text, sent only on Save (a redraw would lose half-typed text otherwise)
+        var key = A.page + ":" + o.label, ta = document.createElement("textarea");
+        ta.value = S.drafts[key] !== undefined ? S.drafts[key] : o.value;
+        ta.rows = o.value && o.value.length > 400 ? 14 : 6;
+        ta.oninput = function () { S.drafts[key] = ta.value; };
+        ta.onkeydown = function (e) { e.stopPropagation(); };
+        var save = el("button", "", "Save"), undo = el("button", "small", "Undo changes");
+        save.onclick = function () { delete S.drafts[key]; change(i, ta.value); };
+        undo.onclick = function () { delete S.drafts[key]; ta.value = o.value; };
+        var box = el("div", "textbox");
+        box.appendChild(ta);
+        var bar = el("div", "line"); bar.appendChild(save); bar.appendChild(undo);
+        bar.appendChild(el("span", "help", (ta.value.split(/\s+/).filter(function (w) { return w; }).length) + " words"));
+        box.appendChild(bar);
+        row.appendChild(box);
       } else {
         // a text row is a button; one whose extra holds a question asks it first
         if (o.value) main.appendChild(el("span", "value", o.value));

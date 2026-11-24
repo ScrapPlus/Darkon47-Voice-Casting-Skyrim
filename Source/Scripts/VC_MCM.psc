@@ -680,6 +680,13 @@ Function BuildAddons()
             AddColorOptionST(s, aLabels[i], aValues[i] as Int)
         ElseIf t == "info"
             AddTextOption(aLabels[i], aValues[i], OPTION_FLAG_DISABLED)
+        ElseIf t == "textarea"
+            ; multi-line text: short text fits SkyUI's input box, long text only the Magelight / Prisma page
+            If StringUtil.GetLength(aValues[i]) <= 250
+                AddInputOptionST(s, aLabels[i], TextAreaShown(aValues[i]), OPTION_FLAG_NONE)
+            Else
+                AddTextOptionST(s, aLabels[i], "long: edit it on the Magelight / Prisma UI page", OPTION_FLAG_DISABLED)
+            EndIf
         Else
             AddTextOptionST(s, aLabels[i], aValues[i])
         EndIf
@@ -739,6 +746,16 @@ Event OnSliderAcceptST(Float a_value)
         AddonChanged(i, a_value as String)
     EndIf
 EndEvent
+
+; a textarea's first words, for the row
+String Function TextAreaShown(String asText)
+    If asText == ""
+        Return "(type it)"
+    ElseIf StringUtil.GetLength(asText) > 24
+        Return StringUtil.Substring(asText, 0, 22) + "..."
+    EndIf
+    Return asText
+EndFunction
 
 Event OnInputOpenST()
     If GetState() == "VCE_TYPE"

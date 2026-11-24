@@ -189,7 +189,7 @@ namespace page
 		void on_action(const char* a_argument)
 		{
 			std::string text = a_argument ? a_argument : "";
-			if (text.size() > 8192) {
+			if (text.size() > (1u << 20)) {  // a recitation's whole text can come this way
 				return;
 			}
 			post([text] { handle(text); });

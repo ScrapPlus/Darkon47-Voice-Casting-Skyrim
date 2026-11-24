@@ -322,7 +322,9 @@ the script thread while the game is paused in the menu; from the Magelight / Pri
 | `info` | shown at the right | | (0.11.0: read-only, greyed out) |
 | `button` | shown at the right | a question, or `""` | (0.11.0: `select`; a question is asked first, Yes / Cancel) |
 
-Voice Casting before 0.11.0 draws `info` and `button` as `text`.
+| `textarea` | the text, any length, many lines | | (0.11.0: the text, when the player saves it; the MCM edits only text up to 250 characters, the Magelight / Prisma UI page any) |
+
+Voice Casting before 0.11.0 draws `info`, `button` and `textarea` as `text`: ask `Query("version")` before offering a `textarea` that matters.
 
 `help` is shown at the bottom of the menu when the option is highlighted. A page holds about 120
 options. Test for these functions with `VC_API_HAS(api, AddMenuPage)`; they are new in 0.9.6.

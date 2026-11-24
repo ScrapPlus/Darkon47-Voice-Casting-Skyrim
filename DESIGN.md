@@ -1387,7 +1387,12 @@ waits for the MCM and would hang when the other page calls it.
 - The settings tabs are drawn from the MCM's own config.json, shipped as config.js beside
   index.html (build.ps1), so the two menus can't drift. Writes go through the same globals and
   MCM Helper settings, then the config's action function (VC_Page.Call, VC_Settings).
-- The add-on row types gained "info" and "button" (menu_change sends "select" for it; a question
-  in its extra is asked first, by the MCM and the page alike).
+- The add-on row types gained "info", "button" (menu_change sends "select" for it; a question
+  in its extra is asked first, by the MCM and the page alike) and "textarea" (the page shows a
+  text box with Save, keeping drafts across redraws; the MCM shows text up to 250 characters as an
+  input row, longer text greyed). The page's listener accepts up to 1 MB for these.
+- Recitations 1.3.0 uses textarea (when Query("version") is 0.11.0 or later) to write new
+  recitations and edit a selected one's text; a shipped or dropped-in text is saved as
+  <id>_edited.txt and the recitation (kept per character) points at it. Renaming moves `learned`.
 
 Not yet seen in game: the page on either host, Risa's entry, binding with the menu open.

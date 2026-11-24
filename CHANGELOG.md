@@ -17,9 +17,9 @@
   say there show what was heard as you speak. Neither host is needed: without one, nothing changes.
   - SKSE\Plugins\VoiceCasting\Page.json: `host` ("auto", "magelight", "prisma" or "off") and
     `menuKey` (a DirectX key code, 0 for none).
-- For add-on authors: two more row types for settings pages, "info" (a read-only line) and
-  "button" (asks a question first when its extra holds one). Older Voice Casting draws them as
-  plain rows.
+- For add-on authors: three more row types for settings pages, "info" (a read-only line),
+  "button" (asks a question first when its extra holds one) and "textarea" (text of many lines,
+  sent when saved; the MCM edits only short text). Older Voice Casting draws them as plain rows.
 
 ## 0.10.4
 - **Shout words with accented letters work properly.** A word a mod spells with an accent or

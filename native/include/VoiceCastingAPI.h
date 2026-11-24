@@ -211,6 +211,8 @@ namespace VoiceCastingAPI
 		//   "info"    shown at the right      -                    (0.11.0: read-only, greyed out)
 		//   "button"  shown at the right      a question, or ""    (0.11.0: "select"; with a question
 		//                                                           it is asked first, Yes / Cancel)
+		//   "textarea" the text (many lines)  -                    (0.11.0: "change" gives the text on
+		//                                                           Save; the MCM only edits short text)
 		// a_id names the option in "change" and "select"; a_help is shown at the bottom of the menu.
 		// A page holds about 120 options. Voice Casting before 0.11.0 draws "info" and "button" as "text".
 		// The same rows are drawn by the MCM and, since 0.11.0, by the Magelight / Prisma UI page.
