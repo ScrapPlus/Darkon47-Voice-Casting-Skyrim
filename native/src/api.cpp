@@ -1614,3 +1614,11 @@ extern "C" __declspec(dllexport) VoiceCastingAPI::IVoiceCasting* VoiceCasting_Ge
 {
 	return api::interface_for(a_version);
 }
+
+// Metamagic for spells a plugin casts on a spell's behalf (0.11.6; VoiceCastingApi.ShapedLike in C++):
+// a_other shaped like a_cast was (stronger / longer / wider), or a_other itself after a plain cast.
+// Found with GetProcAddress, so a caller needs no header and works without Voice Casting installed.
+extern "C" __declspec(dllexport) RE::SpellItem* VoiceCasting_ShapedLike(RE::SpellItem* a_cast, RE::SpellItem* a_other)
+{
+	return hearing::shaped_like(a_cast, a_other);
+}

@@ -527,6 +527,16 @@ if SKSE.GetPluginVersion("VoiceCasting") > 0 && VoiceCastingApi.Query("has", "Sh
 endif
 ```
 
+From an SKSE plugin (0.11.6), the same as `ShapedLike`, found by name so no header or link is
+needed and nothing breaks without Voice Casting:
+
+```cpp
+using ShapedLikeFn = RE::SpellItem* (*)(RE::SpellItem* a_cast, RE::SpellItem* a_other);
+auto* dll = GetModuleHandleW(L"VoiceCasting.dll");
+auto shapedLike = dll ? reinterpret_cast<ShapedLikeFn>(GetProcAddress(dll, "VoiceCasting_ShapedLike")) : nullptr;
+RE::SpellItem* shot = shapedLike ? shapedLike(cast, myShot) : myShot;   // main thread or any thread
+```
+
 `ShapedCopy(akSpell, afMagnitude, afDuration, afArea)` makes a copy with multipliers of your own.
 Copies last until the game is closed and are not in saves: ask again for each cast, and never keep
 one across a load. `Query("has", name)` answers "1" for these two functions and "" in older DLLs.

@@ -1,4 +1,11 @@
-# Voice Casting changelog: 0.8.5 to 0.11.5
+# Voice Casting changelog: 0.8.5 to 0.11.6
+
+## 0.11.6
+- For mod authors: `VoiceCasting_ShapedLike(cast, other)`, exported from VoiceCasting.dll, is
+  `VoiceCastingApi.ShapedLike` for SKSE plugins: a spell a plugin casts on a spell's behalf comes
+  out stronger, longer or wider when the voice cast was. Tiered Spheres (0.9.35) uses it now that
+  its spell scripts run in its own plugin, so their follow-up casts (sentries, chains, pulses,
+  shards and the like) keep your metamagic again.
 
 ## 0.11.5
 - Every tag the game sends the Magelight / Prisma page now starts with "vc_" (vc_grimoire,
