@@ -100,6 +100,8 @@ namespace recog
 		kCapture,     // what was said while capturing a phrase to bind (capture())
 		kHint,        // a running guess that begins with modifier words: Heard::modifiers is those so far
 		kTrial,       // 0.11.3: what a trial heard (trial()): matched as in play, never cast; text "" when nothing was
+		kGuess,       // 0.12.0: every running guess while a phrase is being said (text so far, key ""), for the
+		              // prediction overlay; never cast. Not sent while capturing or in a trial.
 	};
 
 	struct Heard

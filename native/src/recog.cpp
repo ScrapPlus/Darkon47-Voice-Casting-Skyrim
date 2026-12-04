@@ -872,6 +872,16 @@ namespace recog
 											}
 										}
 									} else if (guess) {
+										// 0.12.0: the words so far, as they grow (the prediction overlay follows them)
+										if (!trialing && g_heard) {
+											Heard sofar;
+											sofar.text = heard.text;
+											sofar.confidence = 1.0f;
+											sofar.kind = Kind::kGuess;
+											sofar.audio_ms = heard.audio_ms;
+											sofar.lag_ms = heard.lag_ms;
+											g_heard(sofar);
+										}
 										// the modifier words said so far, reported as they grow, so they can be
 										// shown before the spell is cast
 										if (!options.modifiers.empty() && !trialing) {

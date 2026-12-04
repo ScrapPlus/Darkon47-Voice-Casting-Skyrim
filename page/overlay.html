@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice Casting prediction</title>
+<!--
+  Voice Casting 0.12.0: the prediction overlay. A second, click-through view over the whole screen
+  (native/src/page.cpp); only the tree's box is drawn, at the place set on the Spell Prediction page.
+  The game calls window.vcOverlay(json) (predict.cpp):
+    vc_predict_settings { s }            the settings (Predictor.json)
+    vc_predict_vocab    { items, mods }  what can be said now
+    vc_predict_state    { listening, paused }
+    vc_predict_guess    { text }         the words so far, as they grow
+    vc_predict_heard    { text, key }    the phrase ended (key "" when it matched nothing)
+-->
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; pointer-events: none; }
+  #box { position: absolute; display: none; }
+</style>
+</head>
+<body>
+<div id="box" class="vcp-box"></div>
+<script src="predict.js"></script>
+<script>
+(function () {
+  var S = { s: { enabled: false }, items: [], mods: [], tree: null, listening: false, paused: false,
+            text: "", done: false, key: "", lastAt: 0 };
+  var box = document.getElementById("box"), holdTimer = null, idleTimer = null;
+
+  function report(text) {
+    if (typeof window.vcAction === "function") window.vcAction(JSON.stringify({ a: "log", text: "overlay: " + String(text).slice(0, 300) }));
+  }
+  window.onerror = function (msg, src, line) { report("script error: " + msg + " (line " + line + ")"); };
+
+  function visible() {
+    var s = S.s;
+    if (!s.enabled || S.paused || !S.tree) return false;
+    var speaking = S.text !== "" || S.done;
+    if (s.show === 1) return speaking;
+    if (s.show === 2) return true;
+    return S.listening || speaking;
+  }
+
+  function draw() {
+    var s = S.s;
+    box.style.left = (s.x * 100) + "vw";
+    box.style.top = (s.y * 100) + "vh";
+    box.style.opacity = s.opacity;
+    box.style.transform = "scale(" + (s.scale || 1) + ")";
+    var any = visible() && VCPredict.render(box, S.tree, { text: S.text, done: S.done, key: S.key }, s, S.mods);
+    box.style.display = any ? "inline-block" : "none";
+  }
+
+  function idle() {
+    S.text = ""; S.done = false; S.key = "";
+    draw();
+  }
+
+  window.vcOverlay = function (raw) {
+    var m;
+    try { m = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (e) { report("unreadable message: " + e); return; }
+    switch (String(m.kind || "").toLowerCase()) {
+      case "vc_predict_settings":
+        S.s = m.s || S.s;
+        S.tree = VCPredict.build(S.items, S.s);
+        break;
+      case "vc_predict_vocab":
+        S.items = m.items || [];
+        S.mods = m.mods || [];
+        S.tree = VCPredict.build(S.items, S.s);
+        break;
+      case "vc_predict_state":
+        S.listening = !!m.listening;
+        S.paused = !!m.paused;
+        if (!S.listening) idle();
+        break;
+      case "vc_predict_guess":
+        clearTimeout(holdTimer);
+        S.text = m.text || ""; S.done = false; S.key = "";
+        // a phrase that trails off with no result: back to the start after a while
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(idle, 3500);
+        break;
+      case "vc_predict_heard":
+        clearTimeout(idleTimer);
+        clearTimeout(holdTimer);
+        S.text = m.text || ""; S.done = true; S.key = m.key || "";
+        holdTimer = setTimeout(idle, Math.max(0, (S.s.hold || 0) * 1000));
+        break;
+      default:
+        return;
+    }
+    draw();
+  };
+})();
+</script>
+</body>
+</html>

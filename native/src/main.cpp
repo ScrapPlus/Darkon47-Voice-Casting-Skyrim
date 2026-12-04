@@ -4,6 +4,7 @@
 #include "listen.h"
 #include "page.h"
 #include "papyrus.h"
+#include "predict.h"
 
 namespace
 {
@@ -26,6 +27,7 @@ namespace
 			// player's own after a load)
 			incant::build(incant::length_mode(), false);
 			page::on_data_loaded();
+			predict::on_data_loaded();  // 0.12.0: after the overlay view exists
 		}
 	}
 }

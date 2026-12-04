@@ -1,4 +1,22 @@
-# Voice Casting changelog: 0.8.5 to 0.11.6
+# Voice Casting changelog: 0.8.5 to 0.12.0
+
+## 0.12.0
+- **Only the powers you choose.** A new switch, "Only chosen powers answer", lets just the powers you
+  pick be used by voice; every other power stays silent, your phrases for it included. There is the
+  same for shouts. Choose them on the new **Chosen Shouts and Powers** page (MCM: Add-ons) or on the
+  Magelight / Prisma page's Shouts and Powers tab, where each one gets a "Chosen" switch and a tag.
+  A power switched off by itself stays off whether chosen or not. Like switching one off, this applies
+  to all your characters.
+- **See what can come next while you speak.** With Magelight UI or Prisma UI installed, an overlay
+  beside the subtitle line shows, as a sideways tree, the syllables and words that can follow what you
+  have said so far, from the spells, shouts and powers you can voice-cast right now, and the spell at
+  the end of each branch. It narrows as you speak, skips Metamagic's words, marks a slip in red (and
+  still shows what was expected there), and shows what was cast for a moment at the end. Set it up on
+  the new **Spell Prediction** page (MCM: Add-ons; the page's Add-ons tab): on or off (off by default),
+  when it shows, how many steps ahead and how many branches at each step, which kinds of phrase,
+  its colours (next syllables, the spell, what you said), size, opacity and place. **Drag it into
+  place** opens the page with the overlay on show to drag where you like; X and Y sliders fine-tune
+  it. Settings are kept in SKSE\Plugins\VoiceCasting\Predictor.json (all characters).
 
 ## 0.11.6
 - For mod authors: `VoiceCasting_ShapedLike(cast, other)`, exported from VoiceCasting.dll, is

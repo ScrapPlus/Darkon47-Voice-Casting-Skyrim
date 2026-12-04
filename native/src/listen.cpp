@@ -2,6 +2,7 @@
 
 #include "api.h"
 #include "incant.h"
+#include "predict.h"
 #include "recog.h"
 #include "table.h"
 #include "train.h"
@@ -694,6 +695,7 @@ namespace hearing
 			if (paused == g_paused.exchange(paused)) {
 				return;
 			}
+			predict::state(g_listening, paused);
 			if (g_listening) {
 				recog::set_listening(!paused);
 				logs::info("recogniser: {}", paused ? "not listening while the game is paused or behind another window" : "listening again");
@@ -1131,6 +1133,15 @@ namespace hearing
 				training::on_trial(a_heard);
 				return;
 			}
+			if (a_heard.kind == recog::Kind::kGuess) {
+				// 0.12.0: the words so far, for the prediction overlay only
+				predict::guess(a_heard.text);
+				return;
+			}
+			if (a_heard.kind != recog::Kind::kAfterEarly && a_heard.kind != recog::Kind::kCapture && a_heard.recitation.empty()) {
+				// the phrase is over (cast, or matched nothing): the overlay shows where it ended
+				predict::heard(a_heard.text, a_heard.key);
+			}
 			if (a_heard.kind == recog::Kind::kHint) {
 				// modifier words at the start of a phrase still being said: shown before the spell is
 				// cast (the "modifiers" event; Metamagic draws them on the subtitle line)
@@ -1439,7 +1450,8 @@ namespace hearing
 				for (const auto* list : { &g_spellPhrases, &g_boundPhrases, &g_extraPhrases }) {
 					for (const auto& phrase : *list) {
 						// shouts and powers switched off as a group take the player's phrases for them too
-						if ((!g_set.shouts && phrase.key.starts_with("shout:")) || (!g_set.powers && phrase.key.starts_with("power:"))) {
+						// and with "only chosen" on, the ones not chosen (0.12.0)
+						if ((!g_set.shouts && phrase.key.starts_with("shout:")) || (!g_set.powers && phrase.key.starts_with("power:")) || api::held_back(phrase.key)) {
 							continue;
 						}
 						// a spell's name, taken off by the player (its incantation and their phrases stay)
@@ -1461,6 +1473,22 @@ namespace hearing
 				said += (said.empty() ? "" : ", ") + phrases[i].text;
 			}
 			logs::info("vocabulary: {}", said.empty() ? "(no spells)" : said);
+			// 0.12.0: the prediction overlay's tree, from the same list (one main-thread rebuild at a time)
+			static std::atomic<bool> treeQueued = false;
+			if (!treeQueued.exchange(true)) {
+				if (auto* tasks = SKSE::GetTaskInterface()) {
+					tasks->AddTask([] {
+						treeQueued = false;
+						std::vector<std::string> mods;
+						for (const auto& [id, words] : api::modifiers()) {
+							mods.push_back(words);
+						}
+						predict::set_vocabulary(spoken(), std::move(mods));
+					});
+				} else {
+					treeQueued = false;
+				}
+			}
 			{
 				std::scoped_lock lock(g_statusLock);
 				g_phraseCount = phrases.size();
@@ -1621,6 +1649,13 @@ namespace hearing
 			for (const auto* power : powers) {
 				mix(api::is_registered(incant::lower("power:" + form_key(power))));
 			}
+			// 0.12.0: chosen ones, and whether only those answer
+			for (const auto* shout : shouts) {
+				mix(api::held_back("shout:" + form_key(shout)) | (api::chosen("shout:" + form_key(shout)) << 1));
+			}
+			for (const auto* power : powers) {
+				mix(api::held_back("power:" + form_key(power)) | (api::chosen("power:" + form_key(power)) << 1));
+			}
 			if (!a_always && sig == g_extraSignature) {
 				return;
 			}
@@ -1667,7 +1702,7 @@ namespace hearing
 					continue;
 				}
 				std::string said;
-				if (g_set.shouts && api::is_registered(incant::lower("shout:" + key))) {
+				if (g_set.shouts && api::is_registered(incant::lower("shout:" + key)) && !api::held_back("shout:" + key)) {
 					std::string dragon, english;
 					for (int level = 1; level <= usable; ++level) {
 						const auto* word = shout->variations[level - 1].word;
@@ -1701,7 +1736,7 @@ namespace hearing
 					continue;
 				}
 				std::string said;
-				if (g_set.powers && api::is_registered(incant::lower("power:" + key))) {
+				if (g_set.powers && api::is_registered(incant::lower("power:" + key)) && !api::held_back("power:" + key)) {
 					phrases.push_back({ "power:" + key, clean(power->GetName()), false, false, false, true });
 					said = power->GetName();
 				}
@@ -1800,7 +1835,7 @@ namespace hearing
 			for (const auto& phrase : *list) {
 				const auto key = incant::lower(phrase.key);
 				// as publish() does: what is not listened for is not trained
-				if ((!g_set.shouts && key.starts_with("shout:")) || (!g_set.powers && key.starts_with("power:")) || !api::is_registered(key)) {
+				if ((!g_set.shouts && key.starts_with("shout:")) || (!g_set.powers && key.starts_with("power:")) || api::held_back(key) || !api::is_registered(key)) {
 					continue;
 				}
 				if (list == &g_spellPhrases && !phrase.chanted && api::name_off(key)) {
@@ -1972,6 +2007,7 @@ namespace hearing
 		ensure_started();
 		const bool was = g_listening.exchange(a_listening);
 		g_paused = should_pause();
+		predict::state(a_listening, g_paused);
 		recog::set_listening(a_listening && !g_paused);
 		if (was && !a_listening) {
 			stop_channel();  // cast mode ended

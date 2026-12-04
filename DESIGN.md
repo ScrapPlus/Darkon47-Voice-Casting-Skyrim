@@ -1426,3 +1426,46 @@ waits for the MCM and would hang when the other page calls it.
   <id>_edited.txt and the recitation (kept per character) points at it. Renaming moves `learned`.
 
 Not yet seen in game: the page on either host, Risa's entry, binding with the menu open.
+
+## 49. 0.12.0: chosen shouts and powers, the prediction overlay
+
+**Chosen.** api `g_chosen` (lowercase shout and power keys, a shout without "#n") and
+`g_chosenPowers` / `g_chosenShouts`, saved in deregistered.json as "chosen", "onlyChosenPowers",
+"onlyChosenShouts". `api::held_back(key)` is true for a shout or power whose group is "only chosen"
+and that isn't chosen; publish(), spoken() and refresh_extras() leave such keys out (bound phrases
+included), and refresh_extras' signature mixes held_back and chosen, so a change republishes.
+The ShoutsAndPowers line format is unchanged (state stays vc_on / vc_off). Both settings are on a
+settings page of Voice Casting's own, "Chosen Shouts and Powers", added at kDataLoaded through
+api::add_menu_page (owner "Voice Casting"), so the MCM's Add-ons page and the web page draw it with
+no script change. The web page also gets {a:"chosen", key, on} and {a:"chosenonly", group, on},
+served in page.cpp, and "vc_chosen" {keys, powers, shouts} on opening and after each change.
+
+**Running guesses.** recog reports every SPEI_HYPOTHESIS as `Kind::kGuess` (text so far, no key;
+not while capturing or in a trial, and none after a phrase fired early). listen.cpp hands it to
+predict::guess, and every other finished result (not kAfterEarly, kCapture or a recitation chunk)
+to predict::heard(text, key).
+
+**predict.cpp.** Predictor.json (enabled, show 0 cast mode / 1 speaking / 2 always, depth 1-8,
+branches 2-16, hold, the five kinds, colours, scale, opacity, x, y as fractions), edited on the
+"Spell Prediction" settings page (same mechanism). publish() queues one main-thread task that hands
+hearing::spoken() and the API's modifier words to predict::set_vocabulary; only a changed list is
+sent. update_pause / set_listening give it the state.
+
+**The overlay view.** page.cpp creates a second view at kDataLoaded: Magelight
+`CreateView(overlay.html, 0,0,0,0, clickThrough true, startVisible false)`, Prisma
+`CreateView("VoiceCasting/overlay.html")`, shown but never focused. It is shown while the setting
+is on and hidden while the page is open. Messages go to window.vcOverlay (InvokeJS / InteropCall):
+vc_predict_settings, _vocab, _state, _guess, _heard; on its DOM ready predict::resend() sends them
+all. page/predict.js (shared with index.html) builds a trie: incantations and bound chants as CV
+syllables ("·" marks the second word), everything else as words. The heard text, less leading
+modifier words, is walked down it (a word may be several syllables run together); from the node
+reached, children by phrases beneath (most first), `branches` wide and `depth` deep, at most 48 rows;
+a branch leading to one phrase only is drawn whole. After a slip the rest is shown red with the
+expected branches. A trailing guess with no result resets after 3.5 s.
+
+**Placing.** The page's button (or {a:"predict"}) sends "vc_place" {s, items, mods}: index.html hides
+its frame and shows a draggable copy of the tree; Done sends {a:"predict", do:"placed", x, y}. From the
+MCM, page::place_overlay waits on a thread until the game is unpaused, then opens the page.
+
+Not built or seen in game yet.
+

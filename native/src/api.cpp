@@ -64,6 +64,9 @@ namespace api
 		std::unordered_map<std::string, std::set<std::string>> g_deregistered;
 		std::set<std::string>                                  g_incantationOff;   // lowercase keys: no generated incantation
 		std::set<std::string>                                  g_nameOff;          // lowercase keys: not cast by saying its name (0.11.1)
+		std::set<std::string>                                  g_chosen;           // lowercase shout and power keys the player chose (0.12.0)
+		bool                                                   g_chosenPowers = false;  // only chosen powers answer (0.12.0)
+		bool                                                   g_chosenShouts = false;  // only chosen shouts answer (0.12.0)
 		std::map<std::string, float>                           g_modifierHold;     // owner -> seconds (SetModifierHold)
 		std::unordered_map<std::string, std::string>           g_scriptOverrides;  // SetIncantation
 		std::unordered_map<std::string, std::string>           g_hookOverrides;    // registration hooks
@@ -142,6 +145,13 @@ namespace api
 			for (const auto& key : g_nameOff) {
 				nameless.push_back(key);
 			}
+			// shouts and powers the player chose, and whether only those answer (0.12.0)
+			auto& chosen = doc["chosen"] = nlohmann::ordered_json::array();
+			for (const auto& key : g_chosen) {
+				chosen.push_back(key);
+			}
+			doc["onlyChosenPowers"] = g_chosenPowers;
+			doc["onlyChosenShouts"] = g_chosenShouts;
 			std::error_code ec;
 			fs::create_directories(player_file().parent_path(), ec);
 			std::ofstream out(player_file(), std::ios::trunc);
@@ -451,7 +461,17 @@ namespace api
 					}
 				}
 			}
+			if (const auto chosen = doc.find("chosen"); chosen != doc.end() && chosen->is_array()) {
+				for (const auto& key : *chosen) {
+					if (key.is_string()) {
+						g_chosen.insert(incant::lower(key.get<std::string>()));
+					}
+				}
+			}
+			g_chosenPowers = doc.value("onlyChosenPowers", false);
+			g_chosenShouts = doc.value("onlyChosenShouts", false);
 			logs::info("api: {} spells you took out of voice casting, {} without their incantation, {} without their name", g_deregistered.size(), g_incantationOff.size(), g_nameOff.size());
+			logs::info("api: {} chosen shouts and powers; only chosen powers {}, only chosen shouts {}", g_chosen.size(), g_chosenPowers, g_chosenShouts);
 		} catch (const std::exception& e) {
 			logs::warn("api: {} unreadable ({})", player_file().string(), e.what());
 		}
@@ -586,6 +606,84 @@ namespace api
 		logs::info("api: {} {} by the player", key, a_off ? "switched off" : "switched on again");
 		hearing::refresh_phrases();
 		return true;
+	}
+
+	namespace
+	{
+		// "shout:skyrim.esm|0x013e07#2" -> "shout:skyrim.esm|0x013e07"
+		std::string chosen_key(const std::string& a_key)
+		{
+			auto key = incant::lower(a_key);
+			if (key.starts_with("shout:")) {
+				if (const auto hash = key.rfind('#'); hash != std::string::npos) {
+					key.resize(hash);
+				}
+			}
+			return key;
+		}
+	}
+
+	bool chosen(const std::string& a_key)
+	{
+		const auto       key = chosen_key(a_key);
+		std::scoped_lock lock(g_lock);
+		return g_chosen.contains(key);
+	}
+
+	bool set_chosen(const std::string& a_key, bool a_chosen)
+	{
+		const auto key = chosen_key(a_key);
+		if (!key.starts_with("power:") && !key.starts_with("shout:")) {
+			return false;
+		}
+		{
+			std::scoped_lock lock(g_lock);
+			if (a_chosen ? !g_chosen.insert(key).second : !g_chosen.erase(key)) {
+				return true;  // already so
+			}
+			save_player_deregistrations();
+		}
+		logs::info("api: {} {}", key, a_chosen ? "chosen" : "no longer chosen");
+		hearing::refresh_phrases();
+		return true;
+	}
+
+	bool chosen_only(const std::string& a_group)
+	{
+		const auto       group = incant::lower(a_group);
+		std::scoped_lock lock(g_lock);
+		return group == "powers" ? g_chosenPowers : group == "shouts" ? g_chosenShouts : false;
+	}
+
+	bool set_chosen_only(const std::string& a_group, bool a_on)
+	{
+		const auto group = incant::lower(a_group);
+		{
+			std::scoped_lock lock(g_lock);
+			bool*            flag = group == "powers" ? &g_chosenPowers : group == "shouts" ? &g_chosenShouts : nullptr;
+			if (!flag) {
+				return false;
+			}
+			if (*flag == a_on) {
+				return true;
+			}
+			*flag = a_on;
+			save_player_deregistrations();
+		}
+		logs::info("api: only chosen {} {}", group, a_on ? "on" : "off");
+		hearing::refresh_phrases();
+		return true;
+	}
+
+	bool held_back(const std::string& a_key)
+	{
+		const auto key = chosen_key(a_key);
+		const bool power = key.starts_with("power:");
+		if (!power && !key.starts_with("shout:")) {
+			return false;
+		}
+		std::scoped_lock lock(g_lock);
+		return (power ? g_chosenPowers : g_chosenShouts) && !g_chosen.contains(key);
 	}
 
 	bool incantation_off(const std::string& a_key)

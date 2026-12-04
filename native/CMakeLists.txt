@@ -1,6 +1,6 @@
 # VoiceCasting.dll: the native half of Voice Casting (spell description line; later the recogniser).
 cmake_minimum_required(VERSION 3.21)
-project(voicecasting LANGUAGES CXX VERSION 0.11.6)
+project(voicecasting LANGUAGES CXX VERSION 0.12.0)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,7 +20,7 @@ add_commonlibsse_plugin(voicecasting
 	AUTHOR "Darkon47"
 	NAME "VoiceCasting"
 	VERSION ${PROJECT_VERSION}
-	SOURCES src/main.cpp src/table.cpp src/describe.cpp src/papyrus.cpp src/listen.cpp src/recog.cpp src/incant.cpp src/incant_core.cpp src/api.cpp src/page.cpp src/train.cpp)
+	SOURCES src/main.cpp src/table.cpp src/describe.cpp src/papyrus.cpp src/listen.cpp src/recog.cpp src/incant.cpp src/incant_core.cpp src/api.cpp src/page.cpp src/train.cpp src/predict.cpp)
 
 set_target_properties(voicecasting PROPERTIES OUTPUT_NAME "VoiceCasting")
 target_include_directories(voicecasting PRIVATE src)

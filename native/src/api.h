@@ -165,6 +165,15 @@ namespace api
 	// Shouts and Powers page; kept with the Grimoire's choices (all characters)
 	bool player_off(const std::string& a_key);
 	bool set_player_off(const std::string& a_key, bool a_off);
+	// 0.12.0: chosen shouts and powers. With "only chosen" on for a group ("powers" or "shouts"), only
+	// the chosen ones of it answer the voice (the player's bound phrases for the rest included). Keys
+	// as for player_off (a shout without "#n"); kept with the deregistrations (all characters).
+	bool chosen(const std::string& a_key);
+	bool set_chosen(const std::string& a_key, bool a_chosen);
+	bool chosen_only(const std::string& a_group);
+	bool set_chosen_only(const std::string& a_group, bool a_on);
+	// whether a shout or power key ("power:...", "shout:...#2") is held back by "only chosen"
+	bool held_back(const std::string& a_key);
 	bool incantation_off(const std::string& a_key);
 	bool incantation_off(const RE::SpellItem* a_spell);
 	bool set_incantation_off(RE::SpellItem* a_spell, bool a_off);

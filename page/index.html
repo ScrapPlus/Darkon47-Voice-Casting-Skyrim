@@ -121,6 +121,13 @@
   .tresult .score { min-width: 46px; text-align: right; }
   .tresult .score.ok { color: var(--green); }
   .tresult .score.bad { color: var(--red); }
+  /* 0.12.0: dragging the prediction overlay into place */
+  #placer { position: fixed; left: 0; top: 0; right: 0; bottom: 0; display: none; background: rgba(0,0,0,0.18); }
+  #placeBar { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: var(--panel);
+    border: 1px solid var(--gold); padding: 10px 14px; display: flex; gap: 12px; align-items: center; z-index: 2; }
+  #placeBox { position: absolute; cursor: move; outline: 1px dashed var(--gold); outline-offset: 3px; }
+  #placeBox * { pointer-events: none; }
+  .chosen-tag { font-size: 12px; color: var(--green); border: 1px solid #4c6a3e; padding: 1px 6px; }
 </style>
 </head>
 <body>
@@ -133,13 +140,15 @@
 </div>
 <div id="toast"><button class="small x" id="toastX">OK</button><span id="toastText"></span></div>
 <div id="modal"><div class="box"><div class="text" id="modalText"></div><div class="buttons" id="modalButtons"></div></div></div>
+<div id="placer"><div id="placeBar"><span>Drag the prediction overlay where you want it.</span><button id="placeDone">Done</button><button id="placeCancel">Cancel</button></div><div id="placeBox" class="vcp-box"></div></div>
 <script src="config.js"></script>
+<script src="predict.js"></script>
 <script>
 (function () {
   "use strict";
   var MCM = window.VC_MCM || { pages: [] };
   var S = { train: null, trainSeen: false, connected: false, global: {}, mod: {}, dll: true, listening: false, grimoire: [], shouts: [], addons: null, drafts: {},
-            tab: 0, open: {}, filter: "", bind: null };
+            tab: 0, open: {}, filter: "", bind: null, chosen: { keys: {}, powers: false, shouts: false }, place: null };
 
   function send(a, args) {
     var msg = JSON.stringify({ a: a, args: args || [] });
@@ -181,9 +190,55 @@
     if (e.key === "Escape" || e.keyCode === 27) {
       var m = document.getElementById("modal");
       if (m.style.display === "block") { m.style.display = "none"; return; }
+      if (S.place) { endPlacing(false); return; }
       sendRaw({ a: "close" });
     }
   });
+
+  // ---- 0.12.0: dragging the prediction overlay into place (predict.cpp sends vc_place) ----
+  var placeBox = document.getElementById("placeBox"), drag = null;
+  function startPlacing(m) {
+    var st = m.s || {};
+    S.place = { x: st.x || 0.34, y: st.y || 0.66 };
+    var tree = VCPredict.build(m.items || [], st);
+    var shown = VCPredict.render(placeBox, tree, { text: "" }, st, m.mods || []);
+    if (!shown) { placeBox.innerHTML = ""; placeBox.appendChild(el("div", "vcp-cell", "Prediction overlay (nothing to say yet)")); }
+    placeBox.style.opacity = st.opacity || 0.9;
+    placeBox.style.transform = "scale(" + (st.scale || 1) + ")";
+    placeBox.style.transformOrigin = "0 0";
+    placeBox.style.left = (S.place.x * window.innerWidth) + "px";
+    placeBox.style.top = (S.place.y * window.innerHeight) + "px";
+    document.getElementById("frame").style.display = "none";
+    document.getElementById("shade").style.display = "none";
+    document.getElementById("placer").style.display = "block";
+  }
+  function endPlacing(save) {
+    if (save && S.place) {
+      sendRaw({ a: "predict", do: "placed", x: S.place.x, y: S.place.y });
+      toast("The prediction overlay stays there. Fine-tune it on the Spell Prediction page (Add-ons).");
+    }
+    S.place = null;
+    drag = null;
+    document.getElementById("placer").style.display = "none";
+    document.getElementById("frame").style.display = "";
+    document.getElementById("shade").style.display = "";
+  }
+  placeBox.addEventListener("mousedown", function (e) {
+    drag = { dx: e.clientX - placeBox.offsetLeft, dy: e.clientY - placeBox.offsetTop };
+    e.preventDefault();
+  });
+  document.addEventListener("mousemove", function (e) {
+    if (!drag || !S.place) return;
+    var x = Math.min(Math.max(0, e.clientX - drag.dx), window.innerWidth * 0.98);
+    var y = Math.min(Math.max(0, e.clientY - drag.dy), window.innerHeight * 0.98);
+    placeBox.style.left = x + "px";
+    placeBox.style.top = y + "px";
+    S.place.x = x / window.innerWidth;
+    S.place.y = y / window.innerHeight;
+  });
+  document.addEventListener("mouseup", function () { drag = null; });
+  document.getElementById("placeDone").onclick = function () { endPlacing(true); };
+  document.getElementById("placeCancel").onclick = function () { endPlacing(false); };
 
   // ---- settings from config.json ----
   function formOf(src) { var p = String(src).split("|"); return parseInt(p[p.length - 1], 16); }
@@ -496,7 +551,10 @@
   function shoutCard(r) {
     var card = el("div", "spell"), head = el("div", "head");
     head.appendChild(el("span", "name", r.title));
+    var group = r.kind === "shout" ? "shouts" : "powers", chosen = !!S.chosen.keys[r.key.toLowerCase()];
     head.appendChild(el("span", "tag" + (r.off ? " off" : ""), r.off ? "off" : r.kind));
+    if (chosen) head.appendChild(el("span", "chosen-tag", "chosen"));
+    else if (S.chosen[group] && !r.off) head.appendChild(el("span", "tag off", "not chosen"));
     if (r.said) head.appendChild(el("span", "code", r.said));
     head.onclick = function () { S.open[r.key] = !S.open[r.key]; render(); };
     card.appendChild(head);
@@ -506,6 +564,11 @@
       l.appendChild(el("span", "label", "Answers the voice"));
       l.appendChild(switchEl(!r.off, !S.dll, function (v) { send("shout", [r.key, v ? "1" : "0"]); }));
       opts.appendChild(l);
+      // 0.12.0: chosen ones answer while "only chosen" is on for their group
+      var lc = el("div", "line");
+      lc.appendChild(el("span", "label", "Chosen (answers while only chosen " + group + " do)"));
+      lc.appendChild(switchEl(chosen, !S.dll, function (v) { sendRaw({ a: "chosen", key: r.key, on: v }); }));
+      opts.appendChild(lc);
       card.appendChild(opts);
       phraseEditor(card, r.key, r.title, r.phrases);
     }
@@ -675,7 +738,15 @@
       settingsColumns(page.content, body);
       if (page.name === "Shouts and Powers") {
         body.appendChild(el("h2", "", "Your shouts and powers"));
-        body.appendChild(el("div", "help", "Select one to add or remove your own phrases for it, or to switch it off."));
+        body.appendChild(el("div", "help", "Select one to add or remove your own phrases for it, to switch it off, or to choose it."));
+        [["powers", "Only chosen powers answer"], ["shouts", "Only chosen shouts answer"]].forEach(function (g) {
+          var row = el("div", "row"), main = el("div", "main");
+          main.appendChild(el("span", "label", g[1]));
+          main.appendChild(switchEl(S.chosen[g[0]], !S.dll, function (v) { sendRaw({ a: "chosenonly", group: g[0], on: v }); }));
+          row.appendChild(main);
+          row.appendChild(el("div", "help", "On: only the " + g[0] + " you mark as chosen (select one below) answer the voice, your phrases for the others included. Off: every one that is switched on answers."));
+          body.appendChild(row);
+        });
         body.appendChild(searchBox(body, "find a shout, power or phrase"));
         listTarget = el("div"); listKind = "shouts";
         body.appendChild(listTarget);
@@ -755,6 +826,14 @@
           (m.items || []).forEach(function (i) { tt += i.tries; th += i.hits; });
           toast("Training done: " + th + " of " + tt + " tries heard right. The results are on the Voice Training page.");
         }
+        break;
+      case "vc_place":
+        startPlacing(m);
+        return;
+      case "vc_chosen":
+        S.chosen = { keys: {}, powers: !!m.powers, shouts: !!m.shouts };
+        (m.keys || []).forEach(function (k) { S.chosen.keys[String(k).toLowerCase()] = true; });
+        if (S.addons) sendRaw({ a: "addon", page: S.addons.page });  // the Chosen page may be the one on show
         break;
       case "vc_addons":
         S.addons = { pages: m.pages || [], page: m.page || 0, rows: m.rows || [] };

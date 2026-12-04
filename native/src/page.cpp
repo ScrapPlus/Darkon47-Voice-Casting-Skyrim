@@ -1,6 +1,7 @@
 #include "page.h"
 
 #include "api.h"
+#include "predict.h"
 #include "train.h"
 
 #include <condition_variable>
@@ -21,6 +22,7 @@ namespace page
 
 		constexpr auto kListener = "vcAction";   // the page calls window.vcAction(json)
 		constexpr auto kReceiver = "vcReceive";  // we call window.vcReceive(json)
+		constexpr auto kOverlayReceiver = "vcOverlay";  // 0.12.0: the overlay's window.vcOverlay(json)
 		constexpr auto kSettingsFile = "Data/SKSE/Plugins/VoiceCasting/Page.json";
 
 		enum class Host { None, Magelight, Prisma };
@@ -59,6 +61,11 @@ namespace page
 		std::atomic<bool>                   g_ready{ false };
 		std::atomic<bool>                   g_open{ false };
 		std::atomic<bool>                   g_risaOwnsHotkey{ false };
+		// 0.12.0: the prediction overlay's view (click-through, never focused)
+		std::uint64_t                       g_overlay = 0;
+		std::atomic<bool>                   g_overlayReady{ false };
+		std::atomic<bool>                   g_overlayWanted{ false };
+		std::atomic<bool>                   g_placePending{ false };
 
 		// ---- posting to the game thread from the hosts' callbacks ----
 		// Magelight calls listeners mid-frame on its render thread, where SKSE's AddTask must not be
@@ -112,6 +119,40 @@ namespace page
 			}
 			if (kind != "bind" && kind != "message") {
 				logs::info("page: sent \"{}\" ({} bytes)", kind, text.size());
+			}
+		}
+
+		// game thread: to the overlay view, the same way as to the page
+		void call_overlay(const json& a_message)
+		{
+			if (!g_overlay || !g_overlayReady) {
+				return;  // predict::resend() sends everything once it has loaded
+			}
+			const auto text = a_message.dump(-1, ' ', false, json::error_handler_t::replace);
+			if (g_host == Host::Magelight) {
+				const auto literal = json(text).dump(-1, ' ', true, json::error_handler_t::replace);
+				const auto script = std::format("window.{0}&&window.{0}({1});", kOverlayReceiver, literal);
+				g_magelight->InvokeJS(g_overlay, script.c_str());
+			} else if (g_host == Host::Prisma) {
+				g_prisma->InteropCall(g_overlay, kOverlayReceiver, text.c_str());
+			}
+		}
+
+		// game thread: shown while the setting is on and the page is closed (the page has its own copy to drag)
+		void show_overlay()
+		{
+			if (!g_overlay) {
+				return;
+			}
+			const bool show = g_overlayWanted && !g_open;
+			if (g_host == Host::Magelight) {
+				g_magelight->ShowView(g_overlay, show);
+			} else if (g_host == Host::Prisma) {
+				if (show) {
+					g_prisma->Show(g_overlay);
+				} else {
+					g_prisma->Hide(g_overlay);
+				}
 			}
 		}
 
@@ -193,6 +234,22 @@ namespace page
 			}
 			if (action == "close") {
 				close();
+			} else if (action == "predict") {
+				// 0.12.0: the overlay's placing mode
+				if (j.value("do", std::string{}) == "placed") {
+					predict::placed(j.value("x", 0.34), j.value("y", 0.66));
+				} else {
+					call_page(predict::placing_message());
+				}
+			} else if (action == "chosen" || action == "chosenonly") {
+				// 0.12.0: chosen shouts and powers, from the Shouts and Powers tab
+				const bool on = j.value("on", false);
+				if (action == "chosen") {
+					api::set_chosen(j.value("key", std::string{}), on);
+				} else {
+					api::set_chosen_only(j.value("group", std::string{}), on);
+				}
+				call_page(predict::chosen_message());
 			} else if (action == "train") {
 				// 0.11.3: voice training, served here (train.cpp)
 				const auto what = j.value("do", std::string{});
@@ -238,9 +295,22 @@ namespace page
 			post([text] { handle(text); });
 		}
 
+		void overlay_loaded(const char* a_host)
+		{
+			g_overlayReady = true;
+			logs::info("page: overlay ready ({})", a_host);
+			show_overlay();
+			predict::resend();
+		}
+
 		void on_magelight_dom_ready(MAGELIGHT_API::ViewId a_view)
 		{
 			post([a_view] {
+				if (g_overlay && a_view == g_overlay) {
+					g_magelight->RegisterJSListener(g_overlay, kListener, &on_action);
+					overlay_loaded("Magelight UI");
+					return;
+				}
 				if (a_view != g_view) {
 					return;
 				}
@@ -253,6 +323,11 @@ namespace page
 		void on_prisma_dom_ready(PrismaView a_view)
 		{
 			post([a_view] {
+				if (g_overlay && a_view == g_overlay) {
+					g_prisma->RegisterJSListener(g_overlay, kListener, &on_action);
+					overlay_loaded("Prisma UI");
+					return;
+				}
 				if (a_view != g_view) {
 					return;
 				}
@@ -270,6 +345,7 @@ namespace page
 			}
 			g_open = false;
 			g_magelight->ShowView(g_view, false);
+			show_overlay();
 			training::stop();
 			to_papyrus("closed", {});
 		}
@@ -394,6 +470,20 @@ namespace page
 			logs::warn("page: the view could not be created");
 			g_host = Host::None;
 		}
+		// 0.12.0: the prediction overlay, over the whole screen and click-through; overlay.html places
+		// its tree itself and draws nothing until there is something to show
+		if (g_host == Host::Magelight) {
+			const auto path = data_path("Data\\Magelight\\VoiceCasting\\overlay.html");
+			g_overlay = g_magelight->CreateView(path.c_str(), 0, 0, 0, 0, &on_magelight_dom_ready, true, false);
+		} else if (g_host == Host::Prisma) {
+			g_overlay = g_prisma->CreateView("VoiceCasting/overlay.html", &on_prisma_dom_ready);
+			if (g_overlay) {
+				g_prisma->Hide(g_overlay);
+			}
+		}
+		if (g_host != Host::None && !g_overlay) {
+			logs::warn("page: the overlay view could not be created");
+		}
 	}
 
 	void open()
@@ -423,7 +513,9 @@ namespace page
 				}
 			}
 			g_open = true;
+			show_overlay();
 			call_page({ { "kind", "vc_opened" } });
+			call_page(predict::chosen_message());
 			to_papyrus("opened", {});
 		});
 	}
@@ -442,12 +534,57 @@ namespace page
 				g_prisma->Unfocus(g_view);
 				g_prisma->Hide(g_view);
 			}
+			show_overlay();
 			training::stop();
 			to_papyrus("closed", {});
 		});
 	}
 
 	bool is_open() { return g_open; }
+
+	bool has_host() { return g_host != Host::None; }
+
+	void overlay(nlohmann::json a_message)
+	{
+		post([message = std::move(a_message)] { call_overlay(message); });
+	}
+
+	void overlay_wanted(bool a_on)
+	{
+		g_overlayWanted = a_on;
+		post([] { show_overlay(); });
+	}
+
+	bool place_overlay()
+	{
+		auto* ui = RE::UI::GetSingleton();
+		if (g_open) {
+			post([] { call_page(predict::placing_message()); });
+			return true;
+		}
+		if (ui && !ui->GameIsPaused()) {
+			open();
+			post([] { call_page(predict::placing_message()); });
+			return true;
+		}
+		// asked from the MCM: once the menus close
+		if (!g_placePending.exchange(true)) {
+			std::thread([] {
+				for (int i = 0; i < 6000; ++i) {  // ten minutes at most
+					std::this_thread::sleep_for(100ms);
+					auto* u = RE::UI::GetSingleton();
+					if (u && !u->GameIsPaused()) {
+						std::this_thread::sleep_for(300ms);
+						open();
+						post([] { call_page(predict::placing_message()); });
+						break;
+					}
+				}
+				g_placePending = false;
+			}).detach();
+		}
+		return false;
+	}
 
 	void send(nlohmann::json a_message)
 	{
