@@ -1,4 +1,11 @@
-# Voice Casting changelog: 0.8.5 to 0.12.2
+# Voice Casting changelog: 0.8.5 to 0.12.3
+
+## 0.12.3
+- **Type an amount on any slider.** On the Magelight / Prisma page, the amount shown beside every
+  slider (settings and add-on pages alike) can be clicked and typed into. Enter or clicking away sets
+  it, and Esc cancels. The amount is kept within the slider's range and needn't land on its steps
+  ("2.37x" stays 2.37). Whole-number settings round to a whole number, and a trailing "x" or "%" is
+  ignored.
 
 ## 0.12.2
 - **Recitations and Metamagic words in the prediction overlay.** Recitations you can read are listed

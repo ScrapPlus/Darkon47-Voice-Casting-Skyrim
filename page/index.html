@@ -59,6 +59,9 @@
     padding: 5px 8px; font: inherit; font-size: 14px; }
   input[type=text]:focus, select:focus { outline: none; border-color: var(--gold); }
   input[type=range] { width: 170px; }
+  .row .value.edit { cursor: text; border-bottom: 1px dotted rgba(140,180,220,0.5); }
+  .row .value.edit:hover { color: var(--gold); border-bottom-color: var(--gold); }
+  input.valueBox { width: 64px; text-align: right; color: var(--blue); }
   .switch { width: 42px; height: 22px; background: #3a3127; border: 1px solid var(--line); position: relative; cursor: pointer; flex: none; }
   .switch .knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; background: var(--dim); }
   .switch.on { background: #5a4a2c; border-color: var(--gold); }
@@ -266,6 +269,49 @@
     return fmt.replace(/\{(\d)\}/, function (_, d) { return Number(v).toFixed(parseInt(d, 10)); });
   }
 
+  // a slider whose shown amount can be clicked and typed into (Enter or leaving it sets it, Esc
+  // cancels); the number typed is kept within the slider's range. onCommit(number) sets it.
+  function sliderEl(min, max, step, fmt, value, onCommit) {
+    var wrap = document.createDocumentFragment(), r = document.createElement("input"), val = el("span", "value edit");
+    r.type = "range"; r.min = min; r.max = max; r.step = step; r.value = value;
+    // what is set: the slider snaps to its step, an amount typed need not
+    var cur = parseFloat(value);
+    var show = function () { val.textContent = format(fmt, cur); };
+    show();
+    val.title = "Click to type an amount";
+    r.oninput = function () { val.textContent = format(fmt, r.value); };
+    r.onchange = function () { cur = parseFloat(r.value); show(); onCommit(cur); };
+    val.onclick = function () {
+      var box = document.createElement("input"), done = false;
+      box.type = "text"; box.className = "valueBox"; box.value = cur;
+      var finish = function (keep) {
+        if (done) return;
+        done = true;
+        if (keep) {
+          var n = parseFloat(String(box.value).replace(/[^0-9.\-]+/g, ""));
+          if (!isNaN(n)) {
+            n = Math.min(parseFloat(max), Math.max(parseFloat(min), n));
+            if (parseFloat(step) % 1 === 0) n = Math.round(n);  // a whole-number setting stays whole
+            if (n !== cur) { cur = n; r.value = n; onCommit(n); }
+          }
+        }
+        show();
+        if (box.parentNode) box.parentNode.replaceChild(val, box);
+      };
+      box.onkeydown = function (e) {
+        e.stopPropagation();
+        if (e.key === "Enter" || e.keyCode === 13) finish(true);
+        else if (e.key === "Escape" || e.keyCode === 27) finish(false);
+      };
+      box.onblur = function () { finish(true); };
+      val.parentNode.replaceChild(box, val);
+      box.focus();
+      box.select();
+    };
+    wrap.appendChild(r); wrap.appendChild(val);
+    return wrap;
+  }
+
   function switchEl(on, disabled, onToggle) {
     var s = el("div", "switch" + (on ? " on" : "") + (disabled ? " off-disabled" : ""));
     s.appendChild(el("div", "knob"));
@@ -282,13 +328,9 @@
       var on = Number(cur) !== 0 && cur !== undefined;
       main.appendChild(switchEl(on, !S.dll && k && k.src === "mod", function (v) { setValue(opt, k, v); render(); }));
     } else if (opt.type === "slider") {
-      var vo = opt.valueOptions, r = document.createElement("input"), val = el("span", "value");
-      r.type = "range"; r.min = vo.min; r.max = vo.max; r.step = vo.step;
-      r.value = cur === undefined ? vo.min : cur;
-      val.textContent = format(vo.formatString, r.value);
-      r.oninput = function () { val.textContent = format(vo.formatString, r.value); };
-      r.onchange = function () { setValue(opt, k, parseFloat(r.value)); };
-      main.appendChild(r); main.appendChild(val);
+      var vo = opt.valueOptions;
+      main.appendChild(sliderEl(vo.min, vo.max, vo.step, vo.formatString, cur === undefined ? vo.min : cur,
+        function (n) { setValue(opt, k, n); }));
     } else if (opt.type === "enum") {
       var sel = document.createElement("select");
       (opt.valueOptions.options || []).forEach(function (o, i) {
@@ -640,12 +682,9 @@
       if (o.type === "toggle") {
         main.appendChild(switchEl(o.value === "1", false, function (v) { change(i, v ? "1" : "0"); }));
       } else if (o.type === "slider") {
-        var p = (o.extra || "0,1,0.05,{2}").split(","), r = document.createElement("input"), val = el("span", "value");
-        r.type = "range"; r.min = p[0]; r.max = p[1]; r.step = p[2] || "0.05"; r.value = o.value;
-        val.textContent = format(p[3], o.value);
-        r.oninput = function () { val.textContent = format(p[3], r.value); };
-        r.onchange = function () { change(i, r.value); };
-        main.appendChild(r); main.appendChild(val);
+        var p = (o.extra || "0,1,0.05,{2}").split(",");
+        main.appendChild(sliderEl(p[0], p[1], p[2] || "0.05", p[3], o.value,
+          (function (at) { return function (n) { change(at, n); }; })(i)));
       } else if (o.type === "input") {
         var inp = document.createElement("input");
         inp.type = "text"; inp.value = o.value;
