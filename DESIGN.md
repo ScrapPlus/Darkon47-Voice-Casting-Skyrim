@@ -1472,5 +1472,18 @@ expected branches. A trailing guess with no result resets after 3.5 s.
 its frame and shows a draggable copy of the tree; Done sends {a:"predict", do:"placed", x, y}. From the
 MCM, page::place_overlay waits on a thread until the game is unpaused, then opens the page.
 
+**0.12.2: recitations and modifier words.** Predictor.json gains `recitations`, `metamagic` (both on)
+and colours `recite` (A8E6A1), `meta` (C9A0FF). api::recitation_views() gives each recitation not
+paused {id, chunks, heard}; predict::recitations(), on listen's quarter-second tick, sends
+"vc_predict_recite" {recs} when that changed (and in resend and vc_place). In predict.js, walk()
+returns the modifier words before (`lead`) and, after a node that ends a phrase, after (`tail`) the
+phrase, drawn in the meta colour instead of dropped or marked red; the modifier list is offered as a
+"✦" row at the start and as "+ …" after a finished phrase. Recitations: when the heard words are no
+clean phrase and match a recitation's words from the start of one of its lines (running on into the
+next), that line is drawn instead of the tree (said words in the heard colour, the rest and the next
+two unread lines in the recite colour); otherwise a list under the tree gives each started
+recitation's count and next unread line ("ready" when all read), and when idle, the first line of
+the others.
+
 Not built or seen in game yet.
 

@@ -1,6 +1,6 @@
 # VoiceCasting.dll: the native half of Voice Casting (spell description line; later the recogniser).
 cmake_minimum_required(VERSION 3.21)
-project(voicecasting LANGUAGES CXX VERSION 0.12.1)
+project(voicecasting LANGUAGES CXX VERSION 0.12.2)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

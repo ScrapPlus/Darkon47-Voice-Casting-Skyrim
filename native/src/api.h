@@ -274,6 +274,14 @@ namespace api
 	float recitation_progress(const std::string& a_id);  // 0..1, -1 when there is no such recitation
 	// for the recogniser: id -> chunks
 	std::vector<std::pair<std::string, std::vector<std::string>>> recitations();
+	// 0.12.2: the same with the chunks heard so far (indices), for the prediction overlay
+	struct RecitationView
+	{
+		std::string              id;
+		std::vector<std::string> chunks;
+		std::vector<int>         heard;
+	};
+	std::vector<RecitationView> recitation_views();
 	// the recogniser heard these chunks; returns a line for the "show what it heard" message
 	std::string recited(const std::string& a_id, const std::vector<int>& a_chunks);
 	// "id=0.850,other=0.200": the charges a cast of a_spell would carry now

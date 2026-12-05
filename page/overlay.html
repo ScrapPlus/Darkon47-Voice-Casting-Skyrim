@@ -12,6 +12,7 @@
     vc_predict_state    { listening, paused }
     vc_predict_guess    { text }         the words so far, as they grow
     vc_predict_heard    { text, key }    the phrase ended (key "" when it matched nothing)
+    vc_predict_recite   { recs }         0.12.2: recitations [{ id, chunks, heard }], when they change
 -->
 <style>
   html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; pointer-events: none; }
@@ -23,7 +24,7 @@
 <script src="predict.js"></script>
 <script>
 (function () {
-  var S = { s: { enabled: false }, items: [], mods: [], tree: null, listening: false, paused: false,
+  var S = { s: { enabled: false }, items: [], mods: [], recs: [], tree: null, listening: false, paused: false,
             text: "", done: false, key: "", lastAt: 0 };
   var box = document.getElementById("box"), holdTimer = null, idleTimer = null;
 
@@ -47,7 +48,7 @@
     box.style.top = (s.y * 100) + "vh";
     box.style.opacity = s.opacity;
     box.style.transform = "scale(" + (s.scale || 1) + ")";
-    var any = visible() && VCPredict.render(box, S.tree, { text: S.text, done: S.done, key: S.key }, s, S.mods);
+    var any = visible() && VCPredict.render(box, S.tree, { text: S.text, done: S.done, key: S.key }, s, S.mods, S.recs);
     box.style.display = any ? "inline-block" : "none";
   }
 
@@ -68,6 +69,9 @@
         S.items = m.items || [];
         S.mods = m.mods || [];
         S.tree = VCPredict.build(S.items, S.s);
+        break;
+      case "vc_predict_recite":
+        S.recs = m.recs || [];
         break;
       case "vc_predict_state":
         S.listening = !!m.listening;

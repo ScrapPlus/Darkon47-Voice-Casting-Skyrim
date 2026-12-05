@@ -20,6 +20,10 @@ namespace predict
 	// which may come before a phrase; main thread
 	void set_vocabulary(std::vector<hearing::Spoken> a_spoken, std::vector<std::string> a_modifiers);
 
+	// 0.12.2: the API's recitations and how much of each has been read; sent to the overlay when it
+	// changed (listen's tick thread, every quarter second; any thread)
+	void recitations();
+
 	// the recogniser's running guess (any thread), and the phrase's end (key "" when nothing matched)
 	void guess(const std::string& a_text);
 	void heard(const std::string& a_text, const std::string& a_key);

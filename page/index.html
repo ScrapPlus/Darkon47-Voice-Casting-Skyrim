@@ -201,7 +201,7 @@
     var st = m.s || {};
     S.place = { x: st.x || 0.34, y: st.y || 0.66 };
     var tree = VCPredict.build(m.items || [], st);
-    var shown = VCPredict.render(placeBox, tree, { text: "" }, st, m.mods || []);
+    var shown = VCPredict.render(placeBox, tree, { text: "" }, st, m.mods || [], m.recs || []);
     if (!shown) { placeBox.innerHTML = ""; placeBox.appendChild(el("div", "vcp-cell", "Prediction overlay (nothing to say yet)")); }
     placeBox.style.opacity = st.opacity || 0.9;
     placeBox.style.transform = "scale(" + (st.scale || 1) + ")";

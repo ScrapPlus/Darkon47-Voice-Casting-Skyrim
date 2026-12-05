@@ -30,9 +30,13 @@ namespace predict
 			bool          phrases = true;  // the player's own
 			bool          shouts = true;
 			bool          powers = true;
+			bool          recitations = true;  // 0.12.2: passages read aloud (the API's recitations)
+			bool          metamagic = true;    // 0.12.2: modifier words (Metamagic's and other add-ons')
 			std::uint32_t color = 0x8FD8FF;   // next syllables and words
 			std::uint32_t result = 0xFFD27F;  // the spell a finished phrase casts
 			std::uint32_t heard = 0xFFFFFF;   // what has been said so far
+			std::uint32_t meta = 0xC9A0FF;    // 0.12.2: modifier words
+			std::uint32_t recite = 0xA8E6A1;  // 0.12.2: recitations
 			double        scale = 1.0;
 			double        opacity = 0.9;
 			double        x = 0.34;  // top left corner, fractions of the screen (beside the subtitle line)
@@ -43,6 +47,7 @@ namespace predict
 		Settings   g_set;
 		json       g_vocab = json::array();  // [{t, c, l, k}]
 		json       g_mods = json::array();
+		json       g_recs = json::array();  // 0.12.2: [{id, chunks, heard}]
 		bool       g_listening = false;
 		bool       g_paused = false;
 		std::string g_lastGuess;
@@ -52,8 +57,8 @@ namespace predict
 		json settings_json(const Settings& s)
 		{
 			return { { "enabled", s.enabled }, { "show", s.show }, { "depth", s.depth }, { "branches", s.branches }, { "hold", s.hold }, { "incantations", s.incantations },
-				{ "names", s.names }, { "phrases", s.phrases }, { "shouts", s.shouts }, { "powers", s.powers }, { "color", hex(s.color) }, { "result", hex(s.result) },
-				{ "heard", hex(s.heard) }, { "scale", s.scale }, { "opacity", s.opacity }, { "x", s.x }, { "y", s.y } };
+				{ "names", s.names }, { "phrases", s.phrases }, { "shouts", s.shouts }, { "powers", s.powers }, { "recitations", s.recitations }, { "metamagic", s.metamagic },
+				{ "color", hex(s.color) }, { "result", hex(s.result) }, { "heard", hex(s.heard) }, { "meta", hex(s.meta) }, { "recite", hex(s.recite) }, { "scale", s.scale }, { "opacity", s.opacity }, { "x", s.x }, { "y", s.y } };
 		}
 
 		std::uint32_t parse_color(const json& a_value, std::uint32_t a_fallback)
@@ -101,6 +106,10 @@ namespace predict
 				s.phrases = j.value("phrases", s.phrases);
 				s.shouts = j.value("shouts", s.shouts);
 				s.powers = j.value("powers", s.powers);
+				s.recitations = j.value("recitations", s.recitations);
+				s.metamagic = j.value("metamagic", s.metamagic);
+				s.meta = parse_color(j.value("meta", json{}), s.meta);
+				s.recite = parse_color(j.value("recite", json{}), s.recite);
 				s.color = parse_color(j.value("color", json{}), s.color);
 				s.result = parse_color(j.value("result", json{}), s.result);
 				s.heard = parse_color(j.value("heard", json{}), s.heard);
@@ -203,11 +212,17 @@ namespace predict
 				row(c, "toggle", "phrases", "Your own phrases", on(s.phrases), {}, "Phrases you bound to spells, shouts and powers.");
 				row(c, "toggle", "shouts", "Shouts", on(s.shouts), {}, "Dragon words (and the English words or names, when those are on).");
 				row(c, "toggle", "powers", "Powers", on(s.powers), {}, "Powers' names.");
+				row(c, "toggle", "metamagic", "Metamagic words", on(s.metamagic), {},
+					"Modifier words (Metamagic's and other add-ons') that can come before or after a phrase, and the ones you said.");
+				row(c, "toggle", "recitations", "Recitations", on(s.recitations), {},
+					"Passages to read aloud: the next lines of each one you have started (or the first line of the rest), how much is read, and the line you are reading.");
 				row(c, "column", "col", "");
 				row(c, "header", "h3", "Look");
 				row(c, "color", "color", "Next syllables and words", std::to_string(s.color), {}, "The colour of what can come next.");
 				row(c, "color", "result", "The spell it casts", std::to_string(s.result), {}, "The colour of the spell, shout or power at the end of a branch.");
 				row(c, "color", "heard", "What you have said", std::to_string(s.heard), {}, "The colour of the syllables and words heard so far.");
+				row(c, "color", "meta", "Metamagic words", std::to_string(s.meta), {}, "The colour of modifier words.");
+				row(c, "color", "recite", "Recitations", std::to_string(s.recite), {}, "The colour of the passages to read.");
 				row(c, "slider", "scale", "Size", num(s.scale), "0.5,2.5,0.05,{2}x");
 				row(c, "slider", "opacity", "Opacity", num(s.opacity), "0.2,1,0.05,{2}");
 				row(c, "header", "h4", "Where");
@@ -244,6 +259,10 @@ namespace predict
 			else if (option == "phrases") s.phrases = flag;
 			else if (option == "shouts") s.shouts = flag;
 			else if (option == "powers") s.powers = flag;
+			else if (option == "recitations") s.recitations = flag;
+			else if (option == "metamagic") s.metamagic = flag;
+			else if (option == "meta") s.meta = static_cast<std::uint32_t>(number);
+			else if (option == "recite") s.recite = static_cast<std::uint32_t>(number);
 			else if (option == "color") s.color = static_cast<std::uint32_t>(number);
 			else if (option == "result") s.result = static_cast<std::uint32_t>(number);
 			else if (option == "heard") s.heard = static_cast<std::uint32_t>(number);
@@ -373,6 +392,22 @@ namespace predict
 		page::overlay(std::move(message));
 	}
 
+	void recitations()
+	{
+		json recs = json::array();
+		for (auto& r : api::recitation_views()) {
+			recs.push_back({ { "id", r.id }, { "chunks", std::move(r.chunks) }, { "heard", std::move(r.heard) } });
+		}
+		{
+			std::scoped_lock lock(g_lock);
+			if (g_recs == recs) {
+				return;
+			}
+			g_recs = recs;
+		}
+		page::overlay({ { "kind", "vc_predict_recite" }, { "recs", std::move(recs) } });
+	}
+
 	void guess(const std::string& a_text)
 	{
 		{
@@ -412,20 +447,22 @@ namespace predict
 
 	void resend()
 	{
-		json vocab;
+		json vocab, recs;
 		{
 			std::scoped_lock lock(g_lock);
 			vocab = { { "kind", "vc_predict_vocab" }, { "items", g_vocab }, { "mods", g_mods } };
+			recs = { { "kind", "vc_predict_recite" }, { "recs", g_recs } };
 		}
 		send_settings();
 		page::overlay(std::move(vocab));
+		page::overlay(std::move(recs));
 		send_state();
 	}
 
 	json placing_message()
 	{
 		std::scoped_lock lock(g_lock);
-		return { { "kind", "vc_place" }, { "s", settings_json(g_set) }, { "items", g_vocab }, { "mods", g_mods } };
+		return { { "kind", "vc_place" }, { "s", settings_json(g_set) }, { "items", g_vocab }, { "mods", g_mods }, { "recs", g_recs } };
 	}
 
 	void placed(double a_x, double a_y)

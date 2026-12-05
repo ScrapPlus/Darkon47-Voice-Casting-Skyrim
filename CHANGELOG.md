@@ -1,4 +1,14 @@
-# Voice Casting changelog: 0.8.5 to 0.12.1
+# Voice Casting changelog: 0.8.5 to 0.12.2
+
+## 0.12.2
+- **Recitations and Metamagic words in the prediction overlay.** Recitations you can read are listed
+  under the tree: how many lines of each are read, and the next line to say (or "ready" once all are
+  read). When nothing is being said, the first line of the ones not started is listed too. While you
+  read a line, the overlay shows that line in place of the tree, with the words said so far marked
+  and the next lines after it. Metamagic's words (and other add-ons' modifier words) are no longer
+  silently skipped. They are drawn in their own colour wherever you say them, before or after a
+  spell, and are offered at the start and after a finished spell. Each has its own switch and colour
+  on the Spell Prediction page.
 
 ## 0.12.1
 - **The Magelight page pauses like Risa's menu.** By default the Voice Casting page now follows Risa's

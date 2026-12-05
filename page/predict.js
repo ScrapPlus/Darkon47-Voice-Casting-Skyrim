@@ -1,6 +1,6 @@
 /*
-  Voice Casting 0.12.0: the prediction tree, shared by overlay.html (drawn over the game while you
-  speak) and index.html (its copy you drag into place).
+  Voice Casting 0.12.0 (0.12.2: recitations and Metamagic words): the prediction tree, shared by
+  overlay.html (drawn over the game while you speak) and index.html (its copy you drag into place).
 
   The game sends what can be said (predict.cpp): items { t: text, c: kind (i incantation, n name,
   p your phrase, s shout, w power), l: what it casts, k: key, y: true for syllables (an incantation
@@ -10,6 +10,12 @@
   words for everything else. What the recogniser has heard so far is walked down it; the rest is
   drawn sideways from there: each step a column of what can come next, a branch's end showing what
   it casts.
+
+  0.12.2: modifier words (Metamagic's and other add-ons', "mods") said before or after a phrase are
+  shown in their own colour, and offered at the start and after a finished phrase. Recitations
+  ("recs": [{ id, chunks, heard: [line numbers read] }]) are listed under the tree: the next line of
+  each one started, the first line of the rest; while a line of one is being read it is shown in
+  place of the tree, the words said so far marked.
 */
 (function () {
   var MAX_ROWS = 48;  // however deep and wide the settings ask, no more rows than this at once
@@ -29,8 +35,19 @@
     ".vcp-tail .vcp-tok { opacity: 0.85; }" +
     ".vcp-more { color: rgba(255,255,255,0.55); font-size: 0.82em; font-weight: 400; }" +
     ".vcp-miss { color: #ff8f80; }" +
-    ".vcp-cast { font-size: 1.05em; }";
+    ".vcp-cast { font-size: 1.05em; }" +
+    ".vcp-meta { font-weight: 500; }" +
+    ".vcp-recite { margin-top: 4px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.22); font-weight: 500; font-size: 0.9em; }" +
+    ".vcp-recite.vcp-alone { margin-top: 0; padding-top: 0; border-top: none; font-size: 1em; }" +
+    ".vcp-rline { white-space: nowrap; padding: 1px 4px; }" +
+    ".vcp-rname { font-weight: 700; margin-right: 6px; }" +
+    ".vcp-rcount { color: rgba(255,255,255,0.6); font-size: 0.85em; margin-right: 6px; }" +
+    ".vcp-rnext { opacity: 0.6; }";
   (document.head || document.documentElement).appendChild(css);
+
+  function plainWords(text) {
+    return String(text || "").toLowerCase().replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean);
+  }
 
   function syllables(word) {
     var parts = word.match(/[^aeiou]*[aeiou]+/g);
@@ -42,7 +59,7 @@
 
   // "kafa dibi" -> [{w:"ka"}, {w:"fa"}, {w:"di", sep:true}, {w:"bi"}]
   function tokens(item) {
-    var words = String(item.t || "").toLowerCase().replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean);
+    var words = plainWords(item.t);
     var out = [];
     words.forEach(function (w, i) {
       var parts = item.y ? syllables(w) : [w];
@@ -84,10 +101,11 @@
     return { root: root, labels: labels };
   }
 
-  // modifier words ("magna", "procul") at the start are not part of any phrase
-  function stripModifiers(words, mods) {
-    var lists = (mods || []).map(function (m) { return String(m).toLowerCase().split(/\s+/).filter(Boolean); });
-    var i = 0, moved = true;
+  // modifier words ("magna", "procul") at the start (or, after a finished phrase, the end): how many
+  // of the words from a_from on they take
+  function modifierRun(words, mods, from) {
+    var lists = (mods || []).map(plainWords);
+    var i = from || 0, moved = true;
     while (moved && i < words.length) {
       moved = false;
       for (var m = 0; m < lists.length; m++) {
@@ -95,12 +113,15 @@
         if (l.length && l.every(function (w, j) { return words[i + j] === w; })) { i += l.length; moved = true; break; }
       }
     }
-    return words.slice(i);
+    return i - (from || 0);
   }
 
-  // walks what was heard down the tree: the node reached, the tokens matched, the words left over
+  // walks what was heard down the tree: the node reached, the tokens matched, the words left over,
+  // and the modifier words before (lead) and after (tail) the phrase
   function walk(tree, text, mods) {
-    var words = stripModifiers(String(text || "").toLowerCase().replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean), mods);
+    var all = plainWords(text);
+    var lead = modifierRun(all, mods, 0);
+    var words = all.slice(lead);
     var at = tree.root, path = [], i = 0;
     for (; i < words.length; i++) {
       var w = words[i];
@@ -114,7 +135,13 @@
       at = here;
       path = path.concat(sub);
     }
-    return { node: at, path: path, rest: words.slice(i) };
+    var rest = words.slice(i), tail = [];
+    if (rest.length && at.ends.length && path.length) {
+      var t = modifierRun(rest, mods, 0);
+      tail = rest.slice(0, t);
+      rest = rest.slice(t);
+    }
+    return { node: at, path: path, rest: rest, lead: all.slice(0, lead), tail: tail };
   }
 
   function el(tag, cls, text, color) {
@@ -177,30 +204,162 @@
     return col;
   }
 
+  // ---- Metamagic (and other modifier words) ----
+  function metaRow(mods, s, prefix) {
+    var list = (mods || []).map(function (m) { return plainWords(m).join(" "); }).filter(Boolean);
+    if (!list.length) return null;
+    var wide = Math.max(2, s.branches || 6);
+    var text = (prefix || "") + list.slice(0, wide).join(" · ") + (list.length > wide ? " · +" + (list.length - wide) : "");
+    return el("span", "vcp-meta", text, s.meta);
+  }
+
+  // ---- recitations ----
+  function lineWords(rec) {
+    if (!rec._words) rec._words = (rec.chunks || []).map(plainWords);
+    return rec._words;
+  }
+
+  // the line being read: what was heard, matched word for word from the start of one of its lines
+  // (a guess may run on into the next line): { rec, chunk, said: words of that line heard } or null
+  function reading(recs, text) {
+    var words = plainWords(text);
+    if (!words.length) return null;
+    var best = null;
+    (recs || []).forEach(function (rec) {
+      var lines = lineWords(rec);
+      for (var c = 0; c < lines.length; c++) {
+        var k = 0, line = c, at = 0;
+        while (k < words.length && line < lines.length) {
+          if (lines[line][at] !== words[k]) break;
+          k++; at++;
+          if (at >= lines[line].length && k < words.length) { line++; at = 0; }
+        }
+        if (k === words.length && (!best || k > best.k)) best = { rec: rec, chunk: line, said: at, k: k };
+      }
+    });
+    return best;
+  }
+
+  function heardSet(rec) {
+    var h = {};
+    (rec.heard || []).forEach(function (n) { h[n] = true; });
+    return h;
+  }
+
+  function nextUnread(rec) {
+    var h = heardSet(rec);
+    for (var c = 0; c < (rec.chunks || []).length; c++) if (!h[c]) return c;
+    return -1;
+  }
+
+  function reciteLine(rec, s) {
+    var line = el("div", "vcp-rline");
+    line.appendChild(el("span", "vcp-rname", "❧ " + rec.id, s.recite));
+    line.appendChild(el("span", "vcp-rcount", (rec.heard || []).length + "/" + (rec.chunks || []).length));
+    return line;
+  }
+
+  // under the tree: each recitation started (its next line), and, when nothing is being said, the
+  // first line of the others
+  function reciteList(recs, s, idle) {
+    var started = [], fresh = [];
+    recs.forEach(function (rec) {
+      if (!(rec.chunks || []).length) return;
+      ((rec.heard || []).length ? started : fresh).push(rec);
+    });
+    var list = idle ? started.concat(fresh) : started;
+    if (!list.length) return null;
+    var room = Math.max(2, Math.min(s.branches || 6, 8)), box = el("div", "vcp-recite");
+    list.slice(0, room).forEach(function (rec) {
+      var line = reciteLine(rec, s), next = nextUnread(rec);
+      if (next < 0) line.appendChild(el("span", "vcp-end", "all read: ready", s.result));
+      else line.appendChild(el("span", "vcp-tok", "▸ " + rec.chunks[next], s.recite));
+      box.appendChild(line);
+    });
+    if (list.length > room) box.appendChild(el("div", "vcp-rline vcp-more", "+" + (list.length - room) + " more"));
+    return box;
+  }
+
+  // a line of one being read, in place of the tree, with the next lines still to read
+  function readingView(target, r, s) {
+    var rec = r.rec, words = lineWords(rec)[r.chunk] || [];
+    var box = el("div", "vcp-recite vcp-alone"), line = reciteLine(rec, s);
+    line.appendChild(el("span", "vcp-said", words.slice(0, r.said).join(" "), s.heard));
+    if (r.said < words.length) line.appendChild(el("span", "vcp-tok", " " + words.slice(r.said).join(" "), s.recite));
+    box.appendChild(line);
+    var h = heardSet(rec), shown = 0;
+    for (var c = r.chunk + 1; c < rec.chunks.length && shown < 2; c++) {
+      if (h[c]) continue;
+      var next = el("div", "vcp-rline vcp-rnext");
+      next.appendChild(el("span", "vcp-tok", "▸ " + rec.chunks[c], s.recite));
+      box.appendChild(next);
+      shown++;
+    }
+    target.appendChild(box);
+  }
+
   // draws the tree into target. state: { text: heard so far, done: true when the phrase ended,
-  // key: what it cast }. Returns false when there is nothing to draw.
-  function render(target, tree, state, s, mods) {
+  // key: what it cast }. mods: modifier words; recs: recitations (0.12.2). Returns false when there
+  // is nothing to draw.
+  function render(target, tree, state, s, mods, recs) {
     target.innerHTML = "";
-    if (!tree || !tree.root.count) return false;
-    var at = walk(tree, state.text, mods);
+    var useMeta = s.metamagic !== false;
+    var metaMods = useMeta ? (mods || []) : [];
+    recs = s.recitations !== false ? (recs || []) : [];
+    var hasTree = !!(tree && tree.root.count);
+    if (!hasTree && !recs.length) return false;
+    var at = hasTree ? walk(tree, state.text, mods)
+                     : { node: null, path: [], rest: plainWords(state.text), lead: [], tail: [] };
+
+    // a recitation's line being read (and the words make no phrase): that, instead of the tree
+    if (recs.length && !state.done && !(at.path.length && !at.rest.length)) {
+      var r = reading(recs, state.text);
+      if (r) { readingView(target, r, s); return true; }
+    }
+
     var top = el("div", "vcp-row vcp-top"), head = el("div", "vcp-cell vcp-heard");
+    if (at.lead.length && useMeta) head.appendChild(el("span", "vcp-meta", at.lead.join(" ") + " ", s.meta));
     if (at.path.length) head.appendChild(el("span", "vcp-said", at.path.map(function (t) { return (t.sep ? "· " : "") + t.w; }).join(" "), s.heard));
+    if (at.tail.length && useMeta) head.appendChild(el("span", "vcp-meta", " " + at.tail.join(" "), s.meta));
     if (at.rest.length) head.appendChild(el("span", "vcp-miss", (at.path.length ? " " : "") + at.rest.join(" ") + "?"));
+    var idle = !at.path.length && !at.rest.length && !at.lead.length;
     if (!at.path.length && !at.rest.length) head.appendChild(el("span", "vcp-said vcp-idle", "▸", s.heard));
     if (state.done) {
-      var label = state.key ? (tree.labels[state.key] || (at.node.ends.length ? endsText(at.node.ends) : "")) : "";
+      var label = state.key ? ((tree && tree.labels[state.key]) || (at.node && at.node.ends.length ? endsText(at.node.ends) : "")) : "";
       head.appendChild(el("span", "vcp-end vcp-cast", label ? "= " + label : "— nothing", label ? s.result : null));
       top.appendChild(head);
       target.appendChild(top);
       return true;
     }
-    if (at.node.ends.length && at.path.length) head.appendChild(el("span", "vcp-end", "= " + endsText(at.node.ends), s.result));
+    if (at.node && at.node.ends.length && at.path.length) {
+      head.appendChild(el("span", "vcp-end", "= " + endsText(at.node.ends), s.result));
+      if (!at.rest.length) {
+        // after a finished phrase, the modifier words that may follow it
+        var after = metaRow(metaMods, s, "  + ");
+        if (after) head.appendChild(after);
+      }
+    }
     top.appendChild(head);
     // after a slip, what was expected from the last syllable that fitted
-    if (at.node.order.length) top.appendChild(branches(at.node, Math.max(1, s.depth || 3), s, { rows: MAX_ROWS }));
-    target.appendChild(top);
+    if (at.node && at.node.order.length) {
+      var col = branches(at.node, Math.max(1, s.depth || 3), s, { rows: MAX_ROWS });
+      if (!at.path.length && !at.lead.length) {
+        // at the start: modifier words may come first
+        var first = metaRow(metaMods, s, "✦ ");
+        if (first) {
+          var mrow = el("div", "vcp-row"), mcell = el("div", "vcp-cell");
+          mcell.appendChild(first);
+          mrow.appendChild(mcell);
+          col.insertBefore(mrow, col.firstChild);
+        }
+      }
+      top.appendChild(col);
+    }
+    if (hasTree || at.rest.length) target.appendChild(top);
+    var list = recs.length ? reciteList(recs, s, idle) : null;
+    if (list) target.appendChild(list);
     return true;
   }
 
-  window.VCPredict = { build: build, render: render, walk: walk };
+  window.VCPredict = { build: build, render: render, walk: walk, reading: reading };
 })();

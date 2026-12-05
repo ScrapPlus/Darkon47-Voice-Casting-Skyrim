@@ -725,6 +725,7 @@ namespace hearing
 				if (const bool wait = api::reading_now() || api::wait_requested(); wait != g_waiting) {
 					refresh_options();
 				}
+				predict::recitations();  // 0.12.2: the overlay's reading progress, when it changed
 				for (auto& quiet : api::poll_quiet()) {
 					SKSE::GetTaskInterface()->AddTask([quiet] { api::announce_quiet(quiet); });
 				}

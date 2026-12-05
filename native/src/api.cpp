@@ -1080,6 +1080,20 @@ namespace api
 		return out;
 	}
 
+	std::vector<RecitationView> recitation_views()
+	{
+		std::scoped_lock            lock(g_lock);
+		std::vector<RecitationView> out;
+		for (auto& [id, rec] : g_recitations) {
+			if (rec.paused) {
+				continue;
+			}
+			expire(rec);
+			out.push_back({ id, rec.chunks, std::vector<int>(rec.heard.begin(), rec.heard.end()) });
+		}
+		return out;
+	}
+
 	std::string recited(const std::string& a_id, const std::vector<int>& a_chunks)
 	{
 		float       progress;
