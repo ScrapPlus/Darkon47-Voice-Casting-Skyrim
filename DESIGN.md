@@ -1374,6 +1374,11 @@ waits for the MCM and would hang when the other page calls it.
   Magelight.dll answers, else Prisma UI V1 (Data\PrismaUI\views\VoiceCasting, Focus with pause).
   Page.json `host` picks or switches it off; `menuKey` a hotkey. Risa's All In One Menu
   registration (Darkon47.VoiceCasting, fa-microphone) in kPostLoad.
+- Pausing (0.12.1): Page.json `pause` = "risa" (default), "on" or "off". "risa" reads
+  `pauseWhenOpen` from SKSE\Plugins\RisaAllInOneMenu\Settings\RisaAllInOneMenu_RisaUI.json, then
+  ...\Defaults\ (Risa's integration API has no getter), at every opening. Magelight: API v3
+  is requested (v1's members first, so it also serves as g_magelight) for EnterUIModeEx(view, pause);
+  a host without v3 falls back to EnterUIMode (no pause). Prisma: Focus(view, pause).
 - Game -> JS differs by host (0.11.1): Prisma's InteropCall calls window[name](arg); Magelight's
   dispatches to window.magelight.on(name) subscribers and buffers until one subscribes, never
   touching window[name]. 0.11.2: on Magelight the game calls window.vcReceive itself through

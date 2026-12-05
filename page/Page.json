@@ -4,5 +4,8 @@
     "host": "auto",
     // a key that opens and closes the page, as a DirectX scan code (65 = F7); 0 = none.
     // Risa's All In One Menu lists the page either way.
-    "menuKey": 0
+    "menuKey": 0,
+    // pause the game while the page is open: "risa" follows Risa's All In One Menu's
+    // "Pause when open" (off when Risa isn't installed), "on" always pauses, "off" never does.
+    "pause": "risa"
 }

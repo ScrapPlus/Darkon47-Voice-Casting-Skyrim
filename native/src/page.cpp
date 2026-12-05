@@ -27,12 +27,19 @@ namespace page
 
 		enum class Host { None, Magelight, Prisma };
 
-		// ---- Page.json: {"host": "auto" | "magelight" | "prisma" | "off", "menuKey": 0} ----
+		// ---- Page.json: {"host": "auto" | "magelight" | "prisma" | "off", "menuKey": 0, "pause": "risa" | "on" | "off"} ----
 		struct Settings
 		{
 			std::string   host = "auto";
 			std::uint32_t menuKey = 0;  // DirectX scan code, 0 = none
+			std::string   pause = "risa";  // 0.12.1: pause the game while the page is open
 		};
+
+		std::string lower(std::string a_text)
+		{
+			std::ranges::transform(a_text, a_text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return a_text;
+		}
 
 		Settings read_settings()
 		{
@@ -45,17 +52,23 @@ namespace page
 				const auto j = json::parse(in, nullptr, true, true);
 				s.host = j.value("host", s.host);
 				s.menuKey = j.value("menuKey", 0u);
+				if (const auto it = j.find("pause"); it != j.end()) {
+					s.pause = it->is_boolean() ? (it->get<bool>() ? "on" : "off") : it->get<std::string>();
+				}
 			} catch (const std::exception& e) {
 				logs::warn("page: {} could not be read ({}); using the defaults", kSettingsFile, e.what());
 			}
-			std::ranges::transform(s.host, s.host.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			s.host = lower(s.host);
+			s.pause = lower(s.pause);
 			return s;
 		}
+
 
 		Settings g_settings;
 		Host     g_host = Host::None;
 
 		const MAGELIGHT_API::MagelightApi1* g_magelight = nullptr;
+		const MAGELIGHT_API::MagelightApi3* g_magelight3 = nullptr;  // 0.12.1: EnterUIModeEx (pause), when the host has it
 		PRISMA_UI_API::IVPrismaUI1*         g_prisma = nullptr;
 		std::uint64_t                       g_view = 0;
 		std::atomic<bool>                   g_ready{ false };
@@ -66,6 +79,34 @@ namespace page
 		std::atomic<bool>                   g_overlayReady{ false };
 		std::atomic<bool>                   g_overlayWanted{ false };
 		std::atomic<bool>                   g_placePending{ false };
+
+		// "risa" follows Risa's All In One Menu's "Pause when open" (read at every opening, so a change
+		// there applies at once): its saved settings first, then its shipped defaults; no Risa = no pause.
+		bool should_pause()
+		{
+			if (g_settings.pause == "on") {
+				return true;
+			}
+			if (g_settings.pause != "risa") {
+				return false;
+			}
+			for (const auto* file : { "Data/SKSE/Plugins/RisaAllInOneMenu/Settings/RisaAllInOneMenu_RisaUI.json",
+					 "Data/SKSE/Plugins/RisaAllInOneMenu/Defaults/RisaAllInOneMenu_RisaUI.json" }) {
+				std::ifstream in(file);
+				if (!in) {
+					continue;
+				}
+				try {
+					const auto j = json::parse(in, nullptr, true, true);
+					if (const auto it = j.find("pauseWhenOpen"); it != j.end() && it->is_boolean()) {
+						return it->get<bool>();
+					}
+				} catch (const std::exception& e) {
+					logs::warn("page: {} could not be read ({})", file, e.what());
+				}
+			}
+			return false;
+		}
 
 		// ---- posting to the game thread from the hosts' callbacks ----
 		// Magelight calls listeners mid-frame on its render thread, where SKSE's AddTask must not be
@@ -436,11 +477,14 @@ namespace page
 			logs::info("page: switched off in Page.json");
 			return;
 		}
-		const auto* magelight = MAGELIGHT_API::RequestApi(MAGELIGHT_API::kApiVersion1);
+		// v3 starts with v1's members, so it serves as both; older hosts fall back to v1 (no pausing)
+		const auto* magelight3 = MAGELIGHT_API::RequestApi3();
+		const auto* magelight = magelight3 ? reinterpret_cast<const MAGELIGHT_API::MagelightApi1*>(magelight3) : MAGELIGHT_API::RequestApi(MAGELIGHT_API::kApiVersion1);
 		auto*       prisma = static_cast<PRISMA_UI_API::IVPrismaUI1*>(PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1));
 		const bool  wantPrisma = g_settings.host == "prisma";
 		if (magelight && !(wantPrisma && prisma)) {
 			g_magelight = magelight;
+			g_magelight3 = magelight3;
 			g_host = Host::Magelight;
 		} else if (prisma) {
 			g_prisma = prisma;
@@ -501,13 +545,17 @@ namespace page
 					return;  // another Magelight page holds the screen
 				}
 				g_magelight->ShowView(g_view, true);
-				g_magelight->EnterUIMode(g_view);
+				if (g_magelight3 && g_magelight3->EnterUIModeEx) {
+					g_magelight3->EnterUIModeEx(g_view, should_pause());
+				} else {
+					g_magelight->EnterUIMode(g_view);
+				}
 			} else {
 				if (g_prisma->HasAnyActiveFocus()) {
 					return;
 				}
 				g_prisma->Show(g_view);
-				if (!g_prisma->Focus(g_view, true, false)) {
+				if (!g_prisma->Focus(g_view, should_pause(), false)) {
 					g_prisma->Hide(g_view);
 					return;
 				}

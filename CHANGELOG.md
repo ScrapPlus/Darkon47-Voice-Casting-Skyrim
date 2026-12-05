@@ -1,4 +1,11 @@
-# Voice Casting changelog: 0.8.5 to 0.12.0
+# Voice Casting changelog: 0.8.5 to 0.12.1
+
+## 0.12.1
+- **The Magelight page pauses like Risa's menu.** By default the Voice Casting page now follows Risa's
+  All In One Menu's "Pause when open": when Risa pauses the game, so does this page (on Magelight UI
+  and Prisma UI alike). Without Risa it doesn't pause. To choose for yourself, set `"pause"` in
+  SKSE\Plugins\VoiceCasting\Page.json to `"on"` (always pause) or `"off"` (never). A very
+  old Magelight UI (without its API v3) still opens it unpaused.
 
 ## 0.12.0
 - **Only the powers you choose.** A new switch, "Only chosen powers answer", lets just the powers you
