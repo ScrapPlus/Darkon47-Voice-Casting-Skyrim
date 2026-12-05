@@ -2,6 +2,7 @@
 
 #include "api.h"
 #include "predict.h"
+#include "runes.h"
 #include "train.h"
 
 #include <condition_variable>
@@ -78,6 +79,7 @@ namespace page
 		std::uint64_t                       g_overlay = 0;
 		std::atomic<bool>                   g_overlayReady{ false };
 		std::atomic<bool>                   g_overlayWanted{ false };
+		std::atomic<bool>                   g_runesWanted{ false };  // 0.13.0: the spell runes share the view
 		std::atomic<bool>                   g_placePending{ false };
 
 		// "risa" follows Risa's All In One Menu's "Pause when open" (read at every opening, so a change
@@ -185,7 +187,7 @@ namespace page
 			if (!g_overlay) {
 				return;
 			}
-			const bool show = g_overlayWanted && !g_open;
+			const bool show = (g_overlayWanted || g_runesWanted) && !g_open;
 			if (g_host == Host::Magelight) {
 				g_magelight->ShowView(g_overlay, show);
 			} else if (g_host == Host::Prisma) {
@@ -342,6 +344,7 @@ namespace page
 			logs::info("page: overlay ready ({})", a_host);
 			show_overlay();
 			predict::resend();
+			runes::resend();
 		}
 
 		void on_magelight_dom_ready(MAGELIGHT_API::ViewId a_view)
@@ -600,6 +603,12 @@ namespace page
 	void overlay_wanted(bool a_on)
 	{
 		g_overlayWanted = a_on;
+		post([] { show_overlay(); });
+	}
+
+	void runes_wanted(bool a_on)
+	{
+		g_runesWanted = a_on;
 		post([] { show_overlay(); });
 	}
 

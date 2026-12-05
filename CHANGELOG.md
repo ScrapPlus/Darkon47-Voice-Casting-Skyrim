@@ -1,4 +1,32 @@
-# Voice Casting changelog: 0.8.5 to 0.12.3
+# Voice Casting changelog: 0.8.5 to 0.13.0
+
+## 0.13.0
+- **Spell Runes (optional).** While you speak, each word heard hangs in the air over your head as a
+  rune. The words that can still come are shown ahead of them in translucent grey: the rest of a
+  recitation's line, or a spell's once only one phrase can follow what you've said. Choose the
+  script: plain letters, dragon claw marks, mage glyphs, or a font of your own (drop custom.ttf,
+  .otf, .woff or .woff2 into the overlay's fonts folder). Colours, size, opacity, height over your
+  head and a first-person position are all settings. It needs Magelight UI or Prisma UI, like the
+  prediction overlay. Turn it on from the new **Spell Runes** page (MCM: Add-ons).
+- **Words can be broken (optional, off by default).** With "Words can be broken" on, damage you take
+  while speaking lands on the runes, and a word whose rune breaks is gone from the cast.
+  - Damage is: the health you lose, a fixed amount per hit, or both, with a multiplier.
+  - A word's toughness is a base plus an amount per skill point, taken from your best magic school,
+    the five schools' average, or no skill at all.
+  - Which word takes it: the word being said, the oldest, a random one, split between them, every
+    word in full, or a shared pool that shatters a random word each time it fills. What breaks a
+    word can carry on into the next.
+  - Broken Metamagic words just drop that modifier. A recitation line with a broken word isn't read.
+  - When what's left is another phrase you can cast, that spell goes off instead ("Leftover words may
+    cast another spell", on by default).
+  - Otherwise the cast goes wrong in a mishap, chosen by weight: fizzle (40), magicka drain (20),
+    backlash (15, never lethal), stagger (10), a wild spell of the same school (10), tongue-tied for
+    some seconds (10), or misdirected onto you (5). All weights, the drain and backlash shares, and
+    how long you stay tongue-tied are settings.
+- **API: mishaps of your own.** `RegisterMishap` / `UnregisterMishap` (C++ `IVoiceCasting`, appended;
+  test with `VC_API_HAS`; and `VoiceCastingApi` in Papyrus, with the `VoiceCasting_Mishap` event)
+  add mishaps that show on the Spell Runes page with their own weights. The new `mishap` event lets
+  a hook change the chosen mishap or cancel it.
 
 ## 0.12.3
 - **Type an amount on any slider.** On the Magelight / Prisma page, the amount shown beside every

@@ -4,8 +4,11 @@
 #include "incant.h"
 #include "predict.h"
 #include "recog.h"
+#include "runes.h"
 #include "table.h"
 #include "train.h"
+
+#include <set>
 
 namespace hearing
 {
@@ -968,6 +971,11 @@ namespace hearing
 			if (ui && ui->GameIsPaused()) {
 				return;
 			}
+			if (runes::tongue_tied()) {
+				// 0.13.0: a spell-rune mishap
+				notify_plain("You are tongue-tied.");
+				return;
+			}
 			const auto what = named(a_key);
 			const bool dry = setting(0x80E, 0.0f) != 0.0f;
 			if (what.kind != What::kSpell) {
@@ -1119,6 +1127,160 @@ namespace hearing
 			return true;
 		}
 
+		// 0.13.0, spell runes: lowercase words, letters and apostrophes only, one space between
+		std::string plain(const std::string& a_text)
+		{
+			std::string out;
+			bool        gap = false;
+			for (const char ch : a_text) {
+				const auto c = static_cast<unsigned char>(ch);
+				if (std::isalpha(c) || ch == '\'') {
+					if (gap && !out.empty()) {
+						out.push_back(' ');
+					}
+					gap = false;
+					out.push_back(static_cast<char>(std::tolower(c)));
+				} else if (std::isspace(c) || ch == '-') {
+					gap = true;
+				}
+			}
+			return out;
+		}
+
+		std::string squashed(std::string a_text)
+		{
+			std::erase(a_text, ' ');
+			return a_text;
+		}
+
+		std::string joined(const std::vector<std::string>& a_words)
+		{
+			std::string out;
+			for (const auto& w : a_words) {
+				out += (out.empty() ? "" : " ") + w;
+			}
+			return out;
+		}
+
+		// every word whose rune broke: the result's own and the ones it left out (modifier words)
+		std::set<std::string> broken_words(const runes::Ending& a_end)
+		{
+			std::set<std::string> out(a_end.lost.begin(), a_end.lost.end());
+			for (std::size_t i = 0; i < a_end.words.size(); ++i) {
+				if (a_end.broken[i]) {
+					out.insert(a_end.words[i]);
+				}
+			}
+			return out;
+		}
+
+		// the modifier ids none of whose words broke
+		std::vector<std::string> whole_modifiers(const std::vector<std::string>& a_ids, const runes::Ending& a_end)
+		{
+			if (a_ids.empty()) {
+				return {};
+			}
+			const auto               broken = broken_words(a_end);
+			const auto               all = api::modifiers();
+			std::vector<std::string> out;
+			for (const auto& id : a_ids) {
+				bool whole = true;
+				for (const auto& [mid, words] : all) {
+					if (mid != id) {
+						continue;
+					}
+					const auto said = plain(words);
+					std::size_t start = 0;
+					while (start <= said.size()) {
+						const auto end = said.find(' ', start);
+						if (broken.contains(said.substr(start, end == std::string::npos ? std::string::npos : end - start))) {
+							whole = false;
+						}
+						if (end == std::string::npos) {
+							break;
+						}
+						start = end + 1;
+					}
+				}
+				if (whole) {
+					out.push_back(id);
+				} else {
+					logs::info("runes: the modifier {} broke", id);
+				}
+			}
+			return out;
+		}
+
+		// the key of a phrase the player can cast that is exactly these words, or ""
+		std::string leftover_key(const std::string& a_words)
+		{
+			const auto want = squashed(a_words);
+			for (const auto& s : spoken()) {
+				const auto text = plain(s.text);
+				if (text == a_words || (!s.words && squashed(text) == want)) {
+					return s.key;
+				}
+			}
+			// incantations heard as syllables: the whole table, for a spell the player knows
+			const auto key = table::key_for(a_words);
+			auto*      spell = key.empty() ? nullptr : spell_for(key);
+			auto*      player = RE::PlayerCharacter::GetSingleton();
+			return spell && player && player->HasSpell(spell) ? key : std::string{};
+		}
+
+		// main thread: the "heard" hooks, then acted on as usual
+		void heard_go(const recog::Heard& a_heard, Clock::time_point a_heardAt, const std::string& a_mods)
+		{
+			if (api::has_hooks(VoiceCastingAPI::Event::kHeard) && !heard_hooks(a_heard, a_heardAt, a_mods)) {
+				return;
+			}
+			route(a_heard, a_heardAt, a_mods);
+		}
+
+		// 0.13.0, spell runes: words of this phrase broke (runes.cpp). What is left is cast when it is a
+		// phrase of its own (maybe another spell's); else a mishap. Main thread.
+		void broken_phrase(recog::Heard a_heard, Clock::time_point a_heardAt, const runes::Ending& a_end)
+		{
+			a_heard.modifiers = whole_modifiers(a_heard.modifiers, a_end);
+			std::string mods;
+			for (const auto& id : a_heard.modifiers) {
+				mods += (mods.empty() ? "" : ",") + id;
+			}
+			std::vector<std::string> left, lost(a_end.lost.begin(), a_end.lost.end());
+			for (std::size_t i = 0; i < a_end.words.size(); ++i) {
+				(a_end.broken[i] ? lost : left).push_back(a_end.words[i]);
+			}
+			const bool ownBroken = left.size() < a_end.words.size();
+			if (!ownBroken) {
+				// only modifier words broke: the spell goes ahead without them
+				heard_go(a_heard, a_heardAt, mods);
+				return;
+			}
+			if (a_heard.kind == recog::Kind::kFinal && a_heard.confidence < g_minConfidence) {
+				logs::info("runes: \"{}\" was unsure as well as broken; ignored", a_heard.text);
+				return;
+			}
+			const auto leftText = joined(left);
+			const auto key = left.empty() || !runes::leftovers_cast() ? std::string{} : leftover_key(leftText);
+			if (!key.empty() && key != "stop") {
+				logs::info("runes: \"{}\" broke to \"{}\", which is {}", a_heard.text, leftText, key);
+				a_heard.key = key;
+				a_heard.text = leftText;
+				a_heard.syllables = false;
+				a_heard.nearest = false;
+				heard_go(a_heard, a_heardAt, mods);
+				return;
+			}
+			RE::SpellItem* intended = nullptr;
+			if (a_heard.syllables) {
+				const auto k = table::key_for(a_heard.text);
+				intended = k.empty() ? nullptr : spell_for(k);
+			} else if (!a_heard.key.empty()) {
+				intended = named(a_heard.key).spell;
+			}
+			runes::mishap(intended, a_heard.key, a_heard.text, leftText, joined(lost));
+		}
+
 		void on_heard(const recog::Heard& a_heard)
 		{
 			const auto  heardAt = Clock::now();
@@ -1137,6 +1299,7 @@ namespace hearing
 			if (a_heard.kind == recog::Kind::kGuess) {
 				// 0.12.0: the words so far, for the prediction overlay only
 				predict::guess(a_heard.text);
+				runes::guess(a_heard.text);
 				return;
 			}
 			if (a_heard.kind != recog::Kind::kAfterEarly && a_heard.kind != recog::Kind::kCapture && a_heard.recitation.empty()) {
@@ -1149,6 +1312,13 @@ namespace hearing
 				SKSE::GetTaskInterface()->AddTask([mods, text = a_heard.text] { modifiers_heard(mods, text, false); });
 				return;
 			}
+			// 0.13.0: the spell runes' phrase is over; some of its words may have been broken
+			runes::Ending ending;
+			if (a_heard.kind == recog::Kind::kFinal || a_heard.kind == recog::Kind::kEarly) {
+				ending = runes::finish(a_heard.text, a_heard.kind == recog::Kind::kEarly);
+			} else if (a_heard.kind == recog::Kind::kAfterEarly) {
+				runes::after_early();
+			}
 			logs::info("recogniser: {} \"{}\"{} ({:.2f}, {:.0f} ms after its last sound) -> {}", kind, a_heard.text, mods.empty() ? "" : " + " + mods, a_heard.confidence, a_heard.lag_ms,
 				a_heard.key.empty() ? "-" : a_heard.key);
 			if (a_heard.kind != recog::Kind::kAfterEarly) {
@@ -1159,10 +1329,11 @@ namespace hearing
 				// modifier words by themselves: kept for the next cast, for as long as a mod asked
 				if (a_heard.kind == recog::Kind::kFinal && a_heard.confidence >= g_minConfidence) {
 					const float hold = api::modifier_hold();
-					if (hold > 0.0f) {
+					const auto  ids = ending.any ? whole_modifiers(a_heard.modifiers, ending) : a_heard.modifiers;
+					if (hold > 0.0f && !ids.empty()) {
 						{
 							std::scoped_lock lock(g_pendingLock);
-							for (const auto& id : a_heard.modifiers) {
+							for (const auto& id : ids) {
 								g_pending.ids.push_back(id);
 							}
 							g_pending.until = Clock::now() + std::chrono::milliseconds(static_cast<int>(hold * 1000.0f));
@@ -1175,7 +1346,35 @@ namespace hearing
 			if (!a_heard.recitation.empty()) {
 				// part of a passage read aloud (the API's recitations): progress, never a cast
 				if (a_heard.kind == recog::Kind::kFinal) {
-					SKSE::GetTaskInterface()->AddTask([id = a_heard.recitation, chunks = a_heard.chunks] {
+					SKSE::GetTaskInterface()->AddTask([id = a_heard.recitation, heardChunks = a_heard.chunks, ending] {
+						auto chunks = heardChunks;
+						if (ending.any) {
+							// 0.13.0, spell runes: a chunk with a broken word is not read
+							std::vector<std::string> texts;
+							for (auto& [rid, list] : api::recitations()) {
+								if (rid == id) {
+									texts = std::move(list);
+								}
+							}
+							chunks.clear();
+							std::size_t at = 0;
+							for (const int c : heardChunks) {
+								const auto  words = c >= 0 && c < static_cast<int>(texts.size()) ? plain(texts[c]) : std::string{};
+								const auto  count = words.empty() ? std::size_t{ 0 } : static_cast<std::size_t>(std::ranges::count(words, ' ')) + 1;
+								bool        whole = true;
+								for (std::size_t k = at; k < at + count && k < ending.broken.size(); ++k) {
+									whole = whole && !ending.broken[k];
+								}
+								at += count;
+								if (whole) {
+									chunks.push_back(c);
+								}
+							}
+							logs::info("runes: {} of {} chunks of {} survived", chunks.size(), heardChunks.size(), id);
+							if (chunks.empty()) {
+								return;
+							}
+						}
 						const auto line = api::recited(id, chunks);
 						if (!line.empty() && g_listening && setting(0x816, 1.0f) != 0.0f) {
 							using notify_t = void(const char* a_text, const char* a_sound, bool a_cancelIfQueued);
@@ -1200,6 +1399,10 @@ namespace hearing
 						api::command_heard(id, text, conf);
 					});
 				}
+				return;
+			}
+			if (ending.any && a_heard.key != "stop" && (!a_heard.key.empty() || a_heard.syllables)) {
+				SKSE::GetTaskInterface()->AddTask([heard = a_heard, heardAt, ending] { broken_phrase(heard, heardAt, ending); });
 				return;
 			}
 			if (a_heard.kind != recog::Kind::kAfterEarly && a_heard.kind != recog::Kind::kCapture && api::has_hooks(VoiceCastingAPI::Event::kHeard)) {

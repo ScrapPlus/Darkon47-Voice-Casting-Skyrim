@@ -92,7 +92,7 @@
       at.count++;
       toks.forEach(function (tok) {
         var next = at.kids[tok.w];
-        if (!next) { next = at.kids[tok.w] = node(); next.sep = tok.sep; at.order.push(tok.w); }
+        if (!next) { next = at.kids[tok.w] = node(); next.sep = tok.sep; next.y = !!item.y; at.order.push(tok.w); }
         at = next;
         at.count++;
       });

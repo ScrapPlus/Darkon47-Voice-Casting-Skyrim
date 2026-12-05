@@ -52,6 +52,9 @@ EVENTS (RegisterForModEvent; the spell is the event's sender: akSender as Spell)
       Not sent for the table built at every game start (every spell at once); read
       GetIncantation when you need one.
 
+  "VoiceCasting_Mishap"        0.13.0: one of your RegisterMishap mishaps was chosen (see there)
+      strArg  "id|key|left|broken"    numArg  the spell's magicka cost    sender  the spell
+
 KEYS are "Plugin.esp|0x012FCD": the spell's defining plugin, then its local form id.
 
 INCANTATIONS are written lowercase with spaces between words, as the player says them:
@@ -265,3 +268,19 @@ Bool Function StopBurst() Global Native
 ; "a,b", numArg 1 when they were kept for the next cast, 0 while a phrase is still being said) lets a
 ; script show them before the cast. 0 gives your hold up. Test with Query("has", "SetModifierHold").
 Bool Function SetModifierHold(String asOwner, Float afSeconds) Global Native
+
+; ---- 0.13.0: spell-rune mishaps ----
+; With Spell Runes' damage on, a cast whose broken words leave nothing castable goes wrong in a way
+; chosen by weight (fizzle 40, drain 20, backlash 15, stagger 10, wild 10, tonguetied 10, misdirect 5).
+; RegisterMishap adds one of your own to that list: asName shows on the Spell Runes page (where the
+; player can change its weight; afWeight, 0 to 100, is its default) and over the runes when it happens.
+; When yours is chosen you get the event "VoiceCasting_Mishap" and do whatever it is yourself:
+;     strArg  "id|key|left|broken"   your mishap's id, the spell's key, the words that were left
+;             ("" when none) and the words that broke
+;     numArg  the spell's magicka cost
+;     sender  the spell that was being cast (None when it was not known)
+; asId: no spaces or | , = : (it is lowercased). Registering the same id again changes it. Returns "" when
+; added, else why not. Lasts until the game is closed, so register on each load. Test with
+; Query("has", "RegisterMishap").
+String Function RegisterMishap(String asId, String asName, Float afWeight) Global Native
+Bool Function UnregisterMishap(String asId) Global Native

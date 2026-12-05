@@ -220,6 +220,23 @@ and, with `pending` 1, when the words were said by themselves and are kept for t
 (see `SetModifierHold`). For showing them before the spell goes off; the cast's `precast` still
 carries them in `modifiers`. Papyrus: `VoiceCasting_Modifiers`, strArg the ids, numArg `pending`.
 
+### `mishap` (0.13.0): broken spell runes left nothing to cast
+
+With Spell Runes' damage on, the words the player is saying can be broken by hits. When what is
+left of a phrase is no phrase at all (or "Leftover words may cast another spell" is off), the cast
+goes wrong: a mishap is picked by the weights on the Spell Runes page and offered to this event
+first. `mishap` (S, settable): the id picked; set another (a built-in one or a registered one).
+`cancel` (I, settable): 1 for no mishap at all. Read-only: `spell` (F, the spell meant; may be
+null), `key` (S), `heard` (S, the whole phrase), `left` (S, the words that survived), `broken`
+(S, the words that broke), `cost` (F, the spell's magicka cost), `skill` (F, the magic skill the
+runes' toughness used). Hooks run in order and stop at the first that cancels.
+
+The built-in mishaps: `fizzle` (40: nothing happens), `drain` (20: a share of the cost is lost),
+`backlash` (15: a share of the cost as damage to the player, never lethal), `stagger` (10),
+`wild` (10: another known spell of the same school goes off), `tonguetied` (10: no voice casting
+for some seconds), `misdirect` (5: an aimed or touch spell hits the player instead; else a fizzle).
+Weights and shares are the player's to change.
+
 ## Words: modifiers, commands, recitations
 
 All words are ordinary words: letters and apostrophes, any number of them. None may be an
@@ -285,6 +302,12 @@ oath, a whole short story) the player reads aloud in cast mode at their own pace
 - `StopBurst()`, `IsListening()`.
 - `Query(what, argument, buffer, size)`: read-only questions answered as text: `version`,
   `events`, `rules` (argument: a spell key or ""), `modifiers`, `commands`, `recitations`.
+- `RegisterMishap(id, name, weight, hook, user)` (0.13.0, test with `VC_API_HAS`): a spell-rune
+  mishap of your own. It is listed on the Spell Runes page with `weight` (0 to 100) as its default,
+  and when it is chosen your hook is called with the `mishap` event's values, read-only: carry it
+  out there. Registering an id again replaces it. Returns `""` when added, else why not.
+  `UnregisterMishap(id)` takes it away. Papyrus: `VoiceCastingApi.RegisterMishap(id, name, weight)`
+  and the `VoiceCasting_Mishap` event.
 
 ## A settings page of your own (0.9.6)
 
@@ -419,6 +442,7 @@ is closed, so set them again on each load (`OnPlayerLoadGame`).
 | `VoiceCasting_RecitationQuiet` | `id\|chunks read\|chunks in all\|forgotten` | the fraction read | its spell, or none |
 | `VoiceCasting_Registration` | `what\|key\|incantation` (`registered`, `deregistered`, `changed`) | 0 | the spell |
 | `VoiceCasting_Listening` | | 1 opened, 0 closed | none |
+| `VoiceCasting_Mishap` (0.13.0) | `id\|key\|left\|broken`, for your `RegisterMishap` ids | the spell's cost | the spell meant |
 
 `failure` is empty on success, so a successful `VoiceCasting_PostCast` string starts with `|`.
 

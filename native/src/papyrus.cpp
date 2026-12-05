@@ -5,6 +5,7 @@
 #include "incant.h"
 #include "listen.h"
 #include "page.h"
+#include "runes.h"
 #include "table.h"
 #include "train.h"
 
@@ -387,7 +388,7 @@ namespace papyrus
 			// "has": is this later-added Papyrus function in this DLL? (older DLLs answer "" to it)
 			if (text_of(a_what) == "has") {
 				const auto name = text_of(a_argument);
-				return name == "ShapedLike" || name == "ShapedCopy" || name == "SetModifierHold" ? "1" : "";
+				return name == "ShapedLike" || name == "ShapedCopy" || name == "SetModifierHold" || name == "RegisterMishap" || name == "UnregisterMishap" ? "1" : "";
 			}
 			return api::query(text_of(a_what), text_of(a_argument));
 		}
@@ -395,6 +396,12 @@ namespace papyrus
 		// ---- shaped copies, for scripts that cast a second spell on a voice-cast spell's behalf
 		RE::SpellItem* ShapedLike(RE::StaticFunctionTag*, RE::SpellItem* a_cast, RE::SpellItem* a_other) { return hearing::shaped_like(a_cast, a_other); }
 		bool SetModifierHold(RE::StaticFunctionTag*, RE::BSFixedString a_owner, float a_seconds) { return api::set_modifier_hold(owner_of(a_owner), a_seconds); }
+		// 0.13.0: spell-rune mishaps of a Papyrus mod's own, announced as "VoiceCasting_Mishap"
+		RE::BSFixedString RegisterMishap(RE::StaticFunctionTag*, RE::BSFixedString a_id, RE::BSFixedString a_name, float a_weight)
+		{
+			return runes::register_mishap(text_of(a_id), text_of(a_name), a_weight, nullptr, nullptr);
+		}
+		bool UnregisterMishap(RE::StaticFunctionTag*, RE::BSFixedString a_id) { return runes::unregister_mishap(text_of(a_id)); }
 		RE::SpellItem* ShapedCopy(RE::StaticFunctionTag*, RE::SpellItem* a_spell, float a_magnitude, float a_duration, float a_area)
 		{
 			return hearing::shaped_copy(a_spell, a_magnitude, a_duration, a_area);
@@ -561,6 +568,8 @@ namespace papyrus
 		a_vm->RegisterFunction("TrainResults", kScript, TrainResults);
 		a_vm->RegisterFunction("BindTrial", kScript, BindTrial);
 		a_vm->RegisterFunction("SetModifierHold", kApiScript, SetModifierHold);
+		a_vm->RegisterFunction("RegisterMishap", kApiScript, RegisterMishap);
+		a_vm->RegisterFunction("UnregisterMishap", kApiScript, UnregisterMishap);
 
 		a_vm->RegisterFunction("GetApiVersion", kApiScript, GetApiVersion);
 		a_vm->RegisterFunction("Deregister", kApiScript, Deregister);

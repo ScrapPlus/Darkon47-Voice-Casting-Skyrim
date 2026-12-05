@@ -117,6 +117,10 @@ if ($Package) {
         # 0.12.0: the prediction overlay and the tree it shares with index.html
         Copy-Item "$root\page\overlay.html" $dir
         Copy-Item "$root\page\predict.js" $dir
+        # 0.13.0: spell runes, and the folder a custom rune font goes in
+        Copy-Item "$root\page\runes.js" $dir
+        New-Item -ItemType Directory -Force "$dir\fonts" | Out-Null
+        Copy-Item "$root\page\fonts\README.txt" "$dir\fonts"
         [IO.File]::WriteAllText("$dir\config.js", $configJs, (New-Object Text.UTF8Encoding $false))
     }
     Copy-Item "$root\page\Page.json" "$stage\SKSE\Plugins\VoiceCasting"

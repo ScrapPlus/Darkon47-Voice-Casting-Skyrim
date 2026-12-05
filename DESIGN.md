@@ -1487,3 +1487,50 @@ the others.
 
 Not built or seen in game yet.
 
+## 50. 0.13.0: spell runes, broken words, mishaps
+
+**runes.cpp.** Runes.json (enabled, script 0 plain / 1 dragon / 2 mage / 3 custom font, ghosts,
+colours, scale, opacity, height, fx/fy for first person, hold; damage, measure 0 health lost /
+1 per hit / 2 both, hitDamage, multiplier, base, perSkill, skill 0 best / 1 average / 2 none,
+target 0 newest / 1 oldest / 2 random / 3 split / 4 every / 5 shared pool, carry, leftovers;
+weights {id: w}, drain %, backlash %, tied s, notify), edited on the "Spell Runes" settings page
+(api::add_menu_page, mishap weights as "w:<id>"). page::runes_wanted keeps the overlay view shown
+while it is on, as predict does.
+
+**A phrase.** listen.cpp hands every kGuess to runes::guess: plain words, one rune each (hp =
+toughness = base + perSkill x skill; a word the recogniser changes keeps its wounds). A kFinal or
+kEarly result calls runes::finish(text, early); after kEarly the guesses until kAfterEarly are the
+same phrase. A phrase with no result for 4 s ends with nothing settled. A 33 ms thread queues
+tick(): the skill, the player's health drop while a phrase is open (measure 0/2), and the head node
+("NPC Head [Head]") + height projected by WorldRootCamera()->WorldPtToScreenPt3 for vc_rune_pos (none
+in first person or behind the camera: the overlay uses fx/fy). A TESHitEvent sink on the player adds
+hitDamage per hit (measure 1/2). hurt() applies the target mode; carry passes what is left after a
+break to the next pick.
+
+**Ending.** finish() matches the result's words to the runes greedily in order (the runes also hold
+modifier words, which the result's text leaves out), word for word when the counts match but the
+greedy match fails ("car ee la" -> "ka ri la"). It returns the result's words with a broken flag each,
+plus the broken runes it did not use ("lost", modifier words). listen.cpp: modifiers with a broken
+word are dropped; recitation chunks containing a broken word are dropped (split by each chunk's word
+count); a spell phrase with any broken word of its own goes to broken_phrase() on the main thread.
+There, a leftover that is exactly a phrase the player can cast (hearing::spoken(), a squashed chant,
+or table::key_for for a known spell) is cast as that phrase through the heard hooks; else
+runes::mishap(intended spell, ...).
+
+**Mishaps.** Built in: fizzle, drain (drain % of the cost from magicka), backlash (backlash % of the
+cost as health, never below 1), stagger (staggerMagnitude 0.5 + staggerStart), wild (a random known
+non-concentration spell of the intended one's school, CastSpellImmediate with no target), misdirect
+(aimed/touch/target-actor spells cast at the player; others fizzle), tonguetied (cast_now refuses for
+`tied` s). Picked by weight; the "mishap" event's hooks may set "mishap" or "cancel". A registered
+C++ mishap's hook gets a frozen copy of the values; a Papyrus one (null hook) gets
+"VoiceCasting_Mishap" "id|key|left|broken", numArg cost, sender the spell. IVoiceCasting grows
+RegisterMishap / UnregisterMishap at the end (kVersion stays 2; VC_API_HAS).
+
+**The overlay.** overlay.html's #runes layer: vc_rune_settings, vc_rune_words {words [{t,h,b}],
+broke}, vc_rune_end, vc_rune_pos, vc_rune_mishap. Words are kept in place (a hit shakes its rune and
+shows a bar; a break throws six clipped shards and leaves the word struck through). Ghosts:
+VCPredict.reading for a recitation's line, else a walk of a tree built with every kind on, shown
+only when one path remains (syllable nodes, marked y, are joined into words). Smoothed to the
+projected point. page/runes.js draws the scripts: dragon = 3 of 12 claw wedges on a 3x4 grid (the
+220 combinations, letter i takes (37i + 11) mod 220, so all differ); mage = a stem with five marks
+from the letter's number in bits; custom = @font-face fonts/custom.*, plain until it loads.

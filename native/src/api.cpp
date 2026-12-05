@@ -2,6 +2,7 @@
 
 #include "incant.h"
 #include "listen.h"
+#include "runes.h"
 #include "table.h"
 
 #include <cmath>
@@ -21,7 +22,7 @@ namespace api
 		std::recursive_mutex g_lock;  // the state below (hooks run outside it)
 
 		constexpr const char* kEvents[] = { Event::kHeard, Event::kCommand, Event::kPreCast, Event::kPostCast, Event::kRegistration, Event::kRecitation, Event::kBurstTick,
-			Event::kBurstEnd, Event::kListening, Event::kModifiers };
+			Event::kBurstEnd, Event::kListening, Event::kModifiers, Event::kMishap };
 
 		struct Hooked
 		{
@@ -381,6 +382,16 @@ namespace api
 		}
 		bool i_show(const char* a_text, const char* a_where, float a_seconds) { return show(text_or_empty(a_text), text_or_empty(a_where), a_seconds); }
 		bool i_set_modifier_hold(const char* a_owner, float a_seconds) { return set_modifier_hold(owner_or_default(a_owner), a_seconds); }
+		const char* i_register_mishap(const char* a_id, const char* a_name, float a_weight, Hook a_hook, void* a_user)
+		{
+			if (!a_hook) {
+				return "no hook";
+			}
+			static std::string why;  // the last refusal (a static string, as the header promises)
+			why = runes::register_mishap(text_or_empty(a_id), text_or_empty(a_name), a_weight, a_hook, a_user);
+			return why.empty() ? "" : why.c_str();
+		}
+		bool i_unregister_mishap(const char* a_id) { return runes::unregister_mishap(text_or_empty(a_id)); }
 
 		// Append only: a function's place in this table never changes (include/VoiceCastingAPI.h).
 		IVoiceCasting g_interface{
@@ -425,6 +436,9 @@ namespace api
 			i_show,
 			// 0.10.0
 			i_set_modifier_hold,
+			// 0.13.0
+			i_register_mishap,
+			i_unregister_mishap,
 		};
 	}
 

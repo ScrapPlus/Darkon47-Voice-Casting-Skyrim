@@ -27,6 +27,7 @@ namespace page
 	bool has_host();                         // Magelight UI or Prisma UI answered
 	void overlay(nlohmann::json a_message);  // to overlay.html's window.vcOverlay
 	void overlay_wanted(bool a_on);          // shown at all (the setting); hidden anyway while the page is open
+	void runes_wanted(bool a_on);            // 0.13.0: the spell runes (runes.cpp) want the view too
 	// opens the page in its placing mode (drag the overlay, Done). False when the menus are open: it
 	// opens once they close.
 	bool place_overlay();

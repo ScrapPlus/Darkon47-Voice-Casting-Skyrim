@@ -13,15 +13,47 @@
     vc_predict_guess    { text }         the words so far, as they grow
     vc_predict_heard    { text, key }    the phrase ended (key "" when it matched nothing)
     vc_predict_recite   { recs }         0.12.2: recitations [{ id, chunks, heard }], when they change
+  0.13.0, spell runes (runes.cpp; drawn by runes.js):
+    vc_rune_settings { s }               the settings (Runes.json)
+    vc_rune_words    { words, broke }    the phrase so far: [{ t, h (0..1 of its rune left), b (broken) }],
+                                         and the indices that broke just now
+    vc_rune_end      { words }           the phrase is over (words [] when it trailed off)
+    vc_rune_pos      { on, x, y }        over the head, as screen fractions; on false: the fixed place
+    vc_rune_mishap   { id, name }        a broken cast went wrong
 -->
 <style>
   html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; pointer-events: none; }
   #box { position: absolute; display: none; }
+  #runes { position: absolute; left: 0; top: 0; display: none; white-space: nowrap; transform-origin: 50% 100%;
+           transition: opacity 0.6s ease; font: 600 28px/1 Georgia, "Times New Roman", serif; }
+  #runes.vcr-gone { opacity: 0 !important; }
+  .vcr-line { display: flex; align-items: flex-end; justify-content: center; gap: 14px; }
+  .vcr-word { position: relative; display: inline-flex; flex-direction: column; align-items: center; transition: opacity 0.3s ease; }
+  .vcr-word.vcr-new { animation: vcr-in 0.35s ease-out; }
+  .vcr-letters { display: inline-flex; align-items: flex-end; gap: 1px; filter: drop-shadow(0 0 4px currentColor) drop-shadow(0 0 2px rgba(0,0,0,0.9)); }
+  .vcr-text { letter-spacing: 0.06em; text-shadow: 0 0 6px currentColor, 0 0 2px #000; filter: none; }
+  .vcr-glyph { width: 0.72em; height: 1em; overflow: visible; }
+  .vcr-ghost { opacity: 0.42; }
+  .vcr-ghost .vcr-letters { filter: drop-shadow(0 0 2px rgba(0,0,0,0.8)); }
+  .vcr-bar { margin-top: 3px; height: 3px; width: 100%; background: rgba(0,0,0,0.45); border-radius: 2px; overflow: hidden; }
+  .vcr-bar > div { height: 100%; transition: width 0.2s ease; }
+  .vcr-broken { opacity: 0.28; }
+  .vcr-broken .vcr-letters { filter: drop-shadow(0 0 2px rgba(0,0,0,0.9)); }
+  .vcr-broken::after { content: ""; position: absolute; left: -4px; right: -4px; top: 45%; height: 2px; background: currentColor; transform: rotate(-8deg); }
+  .vcr-hit { animation: vcr-hit 0.25s ease-out; }
+  .vcr-shard { position: absolute; left: 0; top: 0; pointer-events: none; animation: vcr-fly 0.7s ease-in forwards; }
+  .vcr-mishap { margin-top: 8px; text-align: center; font-size: 0.55em; font-style: italic; letter-spacing: 0.05em;
+                text-shadow: 0 0 4px #000, 0 0 2px #000; animation: vcr-in 0.3s ease-out; }
+  @keyframes vcr-in { from { opacity: 0; transform: translateY(8px) scale(0.85); } to { opacity: 1; transform: none; } }
+  @keyframes vcr-hit { 0% { transform: translateX(0); } 25% { transform: translateX(-3px); } 50% { transform: translateX(3px); } 75% { transform: translateX(-2px); } 100% { transform: none; } }
+  @keyframes vcr-fly { to { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(0.6); } }
 </style>
 </head>
 <body>
 <div id="box" class="vcp-box"></div>
+<div id="runes"></div>
 <script src="predict.js"></script>
+<script src="runes.js"></script>
 <script>
 (function () {
   var S = { s: { enabled: false }, items: [], mods: [], recs: [], tree: null, listening: false, paused: false,
@@ -57,6 +89,203 @@
     draw();
   }
 
+  // ---- 0.13.0: spell runes ----
+  var Runes = (function () {
+    var layer = document.getElementById("runes");
+    var R = { s: { enabled: false }, words: [], ended: false, pos: { on: false, x: 0.5, y: 0.3 }, at: null,
+              tree: null, mishap: null, shown: false };
+    var line = null, mishapEl = null, endTimer = null, mishapTimer = null, frame = 0, built = "";
+
+    function ghosts() {
+      if (!R.s.ghosts || R.ended || !R.words.length) return [];
+      var text = R.words.map(function (w) { return w.t; }).join(" ");
+      // a recitation being read: the rest of its line
+      var r = VCPredict.reading(S.recs, text);
+      if (r && r.rec._words) return (r.rec._words[r.chunk] || []).slice(r.said);
+      // a phrase: only when what was heard leads to one phrase alone
+      if (!R.tree) return [];
+      var w = VCPredict.walk(R.tree, text, S.mods);
+      if (w.rest.length || !w.path.length) return [];
+      var n = w.node, out = [];
+      while (n.order.length === 1 && n.ends.length === 0) {
+        var tok = n.order[0];
+        n = n.kids[tok];
+        if (!n.y || n.sep || !out.length) out.push(tok); else out[out.length - 1] += tok;
+      }
+      return n.order.length === 0 ? out.slice(0, 8) : [];
+    }
+
+    function wordEl(t, color, extra) {
+      var e = document.createElement("span");
+      e.className = "vcr-word" + (extra ? " " + extra : "");
+      e.style.color = color;
+      e.appendChild(VCRunes.word(t, R.s.script | 0, color));
+      return e;
+    }
+
+    function shatter(el) {
+      var rect = el.getBoundingClientRect(), base = layer.getBoundingClientRect();
+      for (var k = 0; k < 6; k++) {
+        var shard = el.cloneNode(true);
+        shard.className = "vcr-word vcr-shard";
+        var top = (k % 3) * 34, left = k < 3 ? 0 : 50;
+        shard.style.clipPath = "polygon(" + left + "% " + top + "%, " + (left + 50) + "% " + (top + 5) + "%, " + (left + 45) + "% " + (top + 38) + "%, " + (left + 3) + "% " + (top + 33) + "%)";
+        shard.style.left = (rect.left - base.left) / (R.s.scale || 1) + "px";
+        shard.style.top = (rect.top - base.top) / (R.s.scale || 1) + "px";
+        shard.style.setProperty("--dx", ((left ? 1 : -1) * (14 + Math.random() * 30)) + "px");
+        shard.style.setProperty("--dy", (10 + Math.random() * 40 - top * 0.3) + "px");
+        shard.style.setProperty("--rot", ((Math.random() - 0.5) * 120) + "deg");
+        shard.style.color = R.s.broken;
+        layer.appendChild(shard);
+        setTimeout(function (x) { return function () { if (x.parentNode) x.parentNode.removeChild(x); }; }(shard), 800);
+      }
+    }
+
+    // the line of runes: kept and changed in place, so a word that is hit shakes rather than reappears
+    function build(broke) {
+      if (!line) { line = document.createElement("div"); line.className = "vcr-line"; layer.insertBefore(line, layer.firstChild); }
+      var s = R.s, key = (s.script | 0) + "|" + s.color + "|" + s.ghost + "|" + s.broken + "|" + VCRunes.fontState();
+      if (key !== built) { line.innerHTML = ""; built = key; }
+      var kids = line.querySelectorAll(".vcr-word:not(.vcr-ghost)");
+      var hit = {};
+      (broke || []).forEach(function (i) { hit[i] = true; });
+      R.words.forEach(function (w, i) {
+        var el = kids[i];
+        if (!el || el.getAttribute("data-t") !== w.t) {
+          var fresh = wordEl(w.t, s.color, el ? "" : "vcr-new");
+          fresh.setAttribute("data-t", w.t);
+          fresh.setAttribute("data-h", "1");
+          if (el) line.replaceChild(fresh, el); else line.insertBefore(fresh, line.querySelector(".vcr-ghost"));
+          el = fresh;
+        }
+        var h = Math.max(0, Math.min(1, +w.h));
+        var bar = el.querySelector(".vcr-bar");
+        if (s.damage && h < 1 && !w.b) {
+          if (!bar) { bar = document.createElement("div"); bar.className = "vcr-bar"; bar.appendChild(document.createElement("div")); el.appendChild(bar); }
+          bar.firstChild.style.width = (h * 100) + "%";
+          bar.firstChild.style.background = h > 0.5 ? s.color : s.broken;
+        } else if (bar) {
+          el.removeChild(bar);
+        }
+        if (+el.getAttribute("data-h") > h && !w.b) {
+          el.classList.remove("vcr-hit"); void el.offsetWidth; el.classList.add("vcr-hit");
+        }
+        el.setAttribute("data-h", String(h));
+        if (w.b && !el.classList.contains("vcr-broken")) {
+          if (hit[i]) shatter(el);
+          el.classList.add("vcr-broken");
+          el.style.color = s.broken;
+          var letters = el.querySelector(".vcr-letters"), again = VCRunes.word(w.t, s.script | 0, s.broken);
+          el.replaceChild(again, letters);
+        }
+      });
+      for (var k = R.words.length; k < kids.length; k++) line.removeChild(kids[k]);
+      // the words still to come
+      var old = line.querySelectorAll(".vcr-ghost");
+      for (var g = 0; g < old.length; g++) line.removeChild(old[g]);
+      ghosts().forEach(function (t) { line.appendChild(wordEl(t, s.ghost, "vcr-ghost")); });
+    }
+
+    function target() {
+      var s = R.s;
+      return R.pos.on ? { x: R.pos.x, y: R.pos.y } : { x: s.fx, y: s.fy };
+    }
+
+    function place() {
+      frame = 0;
+      if (!R.shown) return;
+      var t = target();
+      if (!R.at) R.at = { x: t.x, y: t.y };
+      R.at.x += (t.x - R.at.x) * 0.3;
+      R.at.y += (t.y - R.at.y) * 0.3;
+      var w = layer.offsetWidth, h = layer.offsetHeight;
+      layer.style.left = (R.at.x * window.innerWidth - w / 2) + "px";
+      layer.style.top = (R.at.y * window.innerHeight - h) + "px";
+      if (Math.abs(t.x - R.at.x) > 0.0005 || Math.abs(t.y - R.at.y) > 0.0005) frame = requestAnimationFrame(place);
+    }
+    function moved() { if (!frame) frame = requestAnimationFrame(place); }
+
+    function draw(broke) {
+      var s = R.s;
+      var want = !!s.enabled && !S.paused && (R.words.length > 0 || !!R.mishap);
+      if (!want) {
+        if (R.shown) { layer.style.display = "none"; R.shown = false; R.at = null; }
+        return;
+      }
+      layer.style.opacity = s.opacity;
+      layer.style.transform = "scale(" + (s.scale || 1) + ")";
+      layer.classList.remove("vcr-gone");
+      build(broke);
+      if (R.mishap) {
+        if (!mishapEl) { mishapEl = document.createElement("div"); mishapEl.className = "vcr-mishap"; layer.appendChild(mishapEl); }
+        mishapEl.textContent = R.mishap;
+        mishapEl.style.color = s.broken;
+      } else if (mishapEl) {
+        layer.removeChild(mishapEl); mishapEl = null;
+      }
+      if (!R.shown) { layer.style.display = "block"; R.shown = true; }
+      place();
+    }
+
+    function clear() {
+      R.words = []; R.ended = false; R.mishap = null;
+      if (line) line.innerHTML = "";
+      draw();
+    }
+
+    function fadeOut(after) {
+      clearTimeout(endTimer);
+      endTimer = setTimeout(function () {
+        if (R.mishap) return;
+        layer.classList.add("vcr-gone");
+        endTimer = setTimeout(clear, 650);
+      }, Math.max(0, after));
+    }
+
+    VCRunes.onfont = function () { built = ""; draw(); };
+
+    return {
+      vocab: function () { R.tree = VCPredict.build(S.items, {}); if (R.shown) draw(); },
+      draw: function () { draw(); },
+      message: function (m) {
+        switch (String(m.kind).toLowerCase()) {
+          case "vc_rune_settings":
+            R.s = m.s || R.s;
+            if ((R.s.script | 0) === 3) VCRunes.loadFont();
+            built = "";
+            break;
+          case "vc_rune_words":
+            if (R.ended) { R.ended = false; R.words = []; R.mishap = null; if (line) line.innerHTML = ""; }
+            clearTimeout(endTimer);
+            R.words = m.words || [];
+            draw(m.broke);
+            return;
+          case "vc_rune_end":
+            R.ended = true;
+            if (m.words && m.words.length) {
+              R.words = m.words;
+              draw();
+              fadeOut((R.s.hold || 0) * 1000);
+            } else {
+              draw();
+              fadeOut(0);
+            }
+            return;
+          case "vc_rune_pos":
+            R.pos = { on: !!m.on, x: +m.x || 0, y: +m.y || 0 };
+            moved();
+            return;
+          case "vc_rune_mishap":
+            R.mishap = m.name || m.id || "";
+            clearTimeout(mishapTimer);
+            mishapTimer = setTimeout(function () { R.mishap = null; fadeOut(0); }, 2600);
+            break;
+        }
+        draw();
+      }
+    };
+  })();
+
   window.vcOverlay = function (raw) {
     var m;
     try { m = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (e) { report("unreadable message: " + e); return; }
@@ -69,6 +298,7 @@
         S.items = m.items || [];
         S.mods = m.mods || [];
         S.tree = VCPredict.build(S.items, S.s);
+        Runes.vocab();
         break;
       case "vc_predict_recite":
         S.recs = m.recs || [];
@@ -77,7 +307,15 @@
         S.listening = !!m.listening;
         S.paused = !!m.paused;
         if (!S.listening) idle();
+        Runes.draw();
         break;
+      case "vc_rune_settings":
+      case "vc_rune_words":
+      case "vc_rune_end":
+      case "vc_rune_pos":
+      case "vc_rune_mishap":
+        Runes.message(m);
+        return;
       case "vc_predict_guess":
         clearTimeout(holdTimer);
         S.text = m.text || ""; S.done = false; S.key = "";

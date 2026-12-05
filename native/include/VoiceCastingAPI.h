@@ -62,6 +62,10 @@ namespace VoiceCastingAPI
 		// is still being said ("modifiers" grows word by word), or said by themselves and kept for
 		// the next cast ("pending" 1; see SetModifierHold). For showing them ahead of the cast.
 		inline constexpr const char* kModifiers = "modifiers";
+		// 0.13.0: spell runes broke a cast's words and what was left casts nothing: a mishap is about
+		// to happen. "mishap" (string, settable) is the one chosen by weight; set another id, or
+		// "cancel" 1 for nothing at all. Read-only: spell, key, heard, left, broken, cost, skill.
+		inline constexpr const char* kMishap = "mishap";
 	}
 
 	// The values most hooks use (any name in docs/API.md works; these save typos).
@@ -233,6 +237,17 @@ namespace VoiceCastingAPI
 		// "modifiers" event tells you when words are kept ("pending" 1). 0 gives your hold up; the
 		// longest hold any owner asks for is used. Off (0) until someone asks.
 		bool (*SetModifierHold)(const char* a_owner, float a_seconds);
+
+		// ---- added in 0.13.0 (test with VC_API_HAS) ----
+
+		// A mishap of your own for spell runes (a cast whose broken words leave nothing castable).
+		// It is listed on the Spell Runes page with a_weight as its default weight (0 to 100; the
+		// built-in ones: fizzle 40, drain 20, backlash 15, stagger 10, wild 10, tonguetied 10,
+		// misdirect 5), and when it is chosen your hook is called with the "mishap" event's values
+		// (read-only). Registering an id again replaces it. Returns "" when added, else why not
+		// (a static string).
+		const char* (*RegisterMishap)(const char* a_id, const char* a_name, float a_weight, Hook a_hook, void* a_user);
+		bool (*UnregisterMishap)(const char* a_id);
 
 		// (functions added by later versions go here, and only here)
 	};
