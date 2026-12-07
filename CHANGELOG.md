@@ -1,4 +1,20 @@
-# Voice Casting changelog: 0.8.5 to 0.13.0
+# Voice Casting changelog: 0.8.5 to 0.14.0
+
+## 0.14.0
+- **Mishaps know what was intended.** A cast whose broken runes leave nothing castable is now
+  measured before its mishap is picked: the magicka that went into it (the cost, times the
+  modifier words meant), the spell's difficulty (its skill level, plus 15 per modifier word, plus
+  what Metamagic adds for costly words), how many of the phrase's words broke, and how far the
+  spell was beyond your skill. Together they give a severity from 0 to 2 (under 0.35 minor, 0.75
+  and over severe), written to the log with each mishap.
+- For mishap mods (API): a mishap can be limited to a range of severity (SetMishapSeverity), and
+  the "mishap" event and VoiceCasting_Mishap now carry magicka, difficulty, severity, wordsBroken,
+  wordsTotal, modifiers and skill. GetMishapFloat / GetMishapString read the last mishap's values.
+  A new "mishapmeasure" event lets a mod raise the magicka or difficulty of its own words.
+- **Blocked casting (API).** BlockCasting(owner, block, reason): while any mod blocks, the voice
+  casts nothing (spells, shouts, powers) and you are told why. For gags, defeat and the like (see
+  the Voice Casting - Silenced add-on). Script Cast() still works.
+- Metamagic 1.4.0: "dupla", a dual cast for those with the school's Dual Casting perk.
 
 ## 0.13.0
 - **Spell Runes (optional).** While you speak, each word heard hangs in the air over your head as a

@@ -101,6 +101,18 @@ namespace runes
 		Clock::time_point   g_tiedUntil{};
 		std::string         g_lastPos;
 		std::mt19937        g_random{ std::random_device{}() };
+		std::map<std::string, std::pair<double, double>> g_severity;  // 0.14.0: mishap id -> the severities it may happen at
+		api::Context        g_lastMishap;                          // 0.14.0: the last "mishap" event's values
+
+		// 0.14.0: how bad a failed cast is, 0 to 2: how much magicka went in, how hard the spell
+		// was (and how far beyond the caster), and how much of it broke
+		double severity_of(double a_magicka, double a_difficulty, double a_skill, int a_broken, int a_total)
+		{
+			const double share = a_total > 0 ? static_cast<double>(a_broken) / a_total : 1.0;
+			const double s = 0.4 * (std::min)(a_magicka / 200.0, 1.5) + 0.35 * a_difficulty / 100.0 + 0.25 * share +
+			                 0.5 * (std::max)(0.0, a_difficulty - a_skill) / 100.0;
+			return std::clamp(s, 0.0, 2.0);
+		}
 		std::atomic<bool>   g_ticking{ false };
 
 		std::string hex(std::uint32_t a_color) { return std::format("#{:06X}", a_color & 0xFFFFFF); }
@@ -901,22 +913,61 @@ namespace runes
 		return Clock::now() < g_tiedUntil;
 	}
 
-	void mishap(RE::SpellItem* a_intended, const std::string& a_key, const std::string& a_heard, const std::string& a_left, const std::string& a_broken)
+	void mishap(RE::SpellItem* a_intended, const std::string& a_key, const std::string& a_heard, const std::string& a_left, const std::string& a_broken,
+		const std::vector<std::string>& a_modifiers, int a_wordsBroken, int a_wordsTotal)
 	{
 		auto*      player = RE::PlayerCharacter::GetSingleton();
 		const auto s = current();
 		std::vector<Mishap> list;
 		double              skill;
+		std::map<std::string, std::pair<double, double>> ranges;
 		{
 			std::scoped_lock lock(g_lock);
 			list = g_mishaps;
 			skill = g_skill;
+			ranges = g_severity;
 		}
 		const double cost = a_intended && player ? a_intended->CalculateMagickaCost(player) : 0.0;
-		// chosen by weight
+		// 0.14.0: what was intended, measured
+		std::string mods;
+		double      magicka = cost;
+		for (const auto& m : a_modifiers) {
+			mods += (mods.empty() ? "" : ",") + m;
+			magicka *= api::modifier_cost(m);
+		}
+		double difficulty = 0.0;
+		if (a_intended) {
+			const auto* item = a_intended->GetCostliestEffectItem();
+			if (item && item->baseEffect) {
+				difficulty = static_cast<double>(item->baseEffect->data.minimumSkill);
+			}
+		}
+		difficulty += 15.0 * static_cast<double>(a_modifiers.size());
+		{
+			api::Context measure;
+			measure.event = VoiceCastingAPI::Event::kMishapMeasure;
+			measure.put_float("magicka", magicka, true);
+			measure.put_float("difficulty", difficulty, true);
+			measure.put_form("spell", a_intended);
+			measure.put_text("key", a_key);
+			measure.put_text("modifiers", mods);
+			measure.put_int("wordsBroken", a_wordsBroken);
+			measure.put_int("wordsTotal", a_wordsTotal);
+			measure.put_float("skill", skill);
+			measure.put_float("cost", cost);
+			api::run_hooks(VoiceCastingAPI::Event::kMishapMeasure, measure);
+			magicka = (std::max)(0.0, measure.number("magicka", magicka));
+			difficulty = (std::max)(0.0, measure.number("difficulty", difficulty));
+		}
+		const double severity = severity_of(magicka, difficulty, skill, a_wordsBroken, a_wordsTotal);
+		const auto   allowed = [&](const Mishap& m) {
+			const auto r = ranges.find(m.id);
+			return r == ranges.end() || (severity >= r->second.first && severity <= r->second.second);
+		};
+		// chosen by weight, among those allowed at this severity
 		double total = 0.0;
 		for (const auto& m : list) {
-			total += weight_of(s, m);
+			total += allowed(m) ? weight_of(s, m) : 0.0;
 		}
 		std::string id = "fizzle";
 		if (total > 0.0) {
@@ -926,7 +977,7 @@ namespace runes
 				roll = std::uniform_real_distribution<double>(0.0, total)(g_random);
 			}
 			for (const auto& m : list) {
-				const double w = weight_of(s, m);
+				const double w = allowed(m) ? weight_of(s, m) : 0.0;
 				if (w > 0.0 && roll < w) {
 					id = m.id;
 					break;
@@ -946,6 +997,12 @@ namespace runes
 		context.put_text("broken", a_broken);
 		context.put_float("cost", cost);
 		context.put_float("skill", skill);
+		context.put_float("magicka", magicka);
+		context.put_float("difficulty", difficulty);
+		context.put_float("severity", severity);
+		context.put_int("wordsBroken", a_wordsBroken);
+		context.put_int("wordsTotal", a_wordsTotal);
+		context.put_text("modifiers", mods);
 		api::run_hooks(VoiceCastingAPI::Event::kMishap, context, "cancel");
 		if (context.flag("cancel")) {
 			logs::info("runes: the {} mishap was cancelled by a hook", id);
@@ -958,7 +1015,14 @@ namespace runes
 			id = "fizzle";
 		}
 		const auto name = it == list.end() ? std::string("Fizzle") : it->name;
+		{
+			std::scoped_lock lock(g_lock);
+			g_lastMishap = context;
+			g_lastMishap.put_text("mishap", id);
+			g_lastMishap.freeze();
+		}
 		logs::info("runes: \"{}\" lost \"{}\" ({}): {}", a_heard, a_broken, a_intended ? a_intended->GetName() : a_key, id);
+		logs::info("runes: magicka {:.0f}, difficulty {:.0f}, severity {:.2f}", magicka, difficulty, severity);
 		page::overlay({ { "kind", "vc_rune_mishap" }, { "id", id }, { "name", name } });
 		if (it != list.end() && !it->builtin) {
 			if (it->hook) {
@@ -968,8 +1032,12 @@ namespace runes
 				own.freeze();
 				it->hook(&own, it->user);
 			} else {
-				// a Papyrus mod's: "id|key|left|broken", numArg the cost, sender the spell
-				api::send_event("VoiceCasting_Mishap", std::format("{}|{}|{}|{}", id, a_key, a_left, a_broken), static_cast<float>(cost), a_intended);
+				// a Papyrus mod's: "id|key|left|broken|magicka|difficulty|severity|wordsBroken|wordsTotal|modifiers|skill"
+				// (0.14.0 added all after broken), numArg the cost, sender the spell
+				api::send_event("VoiceCasting_Mishap",
+					std::format("{}|{}|{}|{}|{:.1f}|{:.1f}|{:.3f}|{}|{}|{}|{:.1f}", id, a_key, a_left, a_broken, magicka, difficulty, severity, a_wordsBroken,
+						a_wordsTotal, mods, skill),
+					static_cast<float>(cost), a_intended);
 			}
 			return;
 		}
@@ -998,6 +1066,35 @@ namespace runes
 		g_mishaps.push_back({ id, a_name.empty() ? a_id : a_name, std::clamp(static_cast<double>(a_weight), 0.0, 100.0), a_hook, a_user, false, {} });
 		logs::info("runes: mishap \"{}\" added (weight {:g})", id, a_weight);
 		return {};
+	}
+
+	bool set_mishap_severity(const std::string& a_id, float a_min, float a_max)
+	{
+		const auto id = incant::lower(a_id);
+		if (id.empty() || !std::isfinite(a_min) || !std::isfinite(a_max)) {
+			return false;
+		}
+		const double     lo = std::clamp(static_cast<double>((std::min)(a_min, a_max)), 0.0, 2.0);
+		const double     hi = std::clamp(static_cast<double>((std::max)(a_min, a_max)), 0.0, 2.0);
+		std::scoped_lock lock(g_lock);
+		if (lo <= 0.0 && hi >= 2.0) {
+			g_severity.erase(id);
+		} else {
+			g_severity[id] = { lo, hi };
+		}
+		return true;
+	}
+
+	double last_mishap_number(const std::string& a_name)
+	{
+		std::scoped_lock lock(g_lock);
+		return g_lastMishap.number(a_name);
+	}
+
+	std::string last_mishap_text(const std::string& a_name)
+	{
+		std::scoped_lock lock(g_lock);
+		return g_lastMishap.text(a_name);
 	}
 
 	bool unregister_mishap(const std::string& a_id)

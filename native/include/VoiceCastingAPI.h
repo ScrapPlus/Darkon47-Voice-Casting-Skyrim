@@ -65,7 +65,15 @@ namespace VoiceCastingAPI
 		// 0.13.0: spell runes broke a cast's words and what was left casts nothing: a mishap is about
 		// to happen. "mishap" (string, settable) is the one chosen by weight; set another id, or
 		// "cancel" 1 for nothing at all. Read-only: spell, key, heard, left, broken, cost, skill.
+		// 0.14.0 adds what was intended, read-only: magicka (what went into it), difficulty (the
+		// spell's skill level plus its modifiers'), severity (0 to 2; under 0.35 minor, 0.75 and over
+		// severe), wordsBroken, wordsTotal, modifiers ("wide,long", the ones meant).
 		inline constexpr const char* kMishap = "mishap";
+		// 0.14.0: before a mishap is picked, the failed cast is measured. Settable: "magicka" (the
+		// cost, times Papyrus modifiers' cost multipliers) and "difficulty" (the costliest effect's
+		// skill level, plus 15 per modifier); a metamagic mod raises them for its words. Read-only:
+		// spell, key, modifiers, wordsBroken, wordsTotal, skill, cost. Severity is worked out after.
+		inline constexpr const char* kMishapMeasure = "mishapmeasure";
 	}
 
 	// The values most hooks use (any name in docs/API.md works; these save typos).
@@ -248,6 +256,15 @@ namespace VoiceCastingAPI
 		// (a static string).
 		const char* (*RegisterMishap)(const char* a_id, const char* a_name, float a_weight, Hook a_hook, void* a_user);
 		bool (*UnregisterMishap)(const char* a_id);
+
+		// ---- added in 0.14.0 (test with VC_API_HAS) ----
+
+		// Your mishap is only picked when the failed cast's severity is within a_min..a_max (0 to 2;
+		// see Event::kMishap). Can be set before the mishap is registered; 0, 2 is any.
+		bool (*SetMishapSeverity)(const char* a_id, float a_min, float a_max);
+		// While any owner blocks, the voice casts nothing (spells, shouts, powers) and the player is
+		// told a_reason ("" a plain one). Cast() still works. Unblock with a_block false.
+		bool (*BlockCasting)(const char* a_owner, bool a_block, const char* a_reason);
 
 		// (functions added by later versions go here, and only here)
 	};

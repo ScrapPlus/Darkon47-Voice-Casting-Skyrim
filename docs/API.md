@@ -237,6 +237,24 @@ The built-in mishaps: `fizzle` (40: nothing happens), `drain` (20: a share of th
 for some seconds), `misdirect` (5: an aimed or touch spell hits the player instead; else a fizzle).
 Weights and shares are the player's to change.
 
+0.14.0 adds what was intended, read-only: `magicka` (F, what went into the cast: the cost times
+the meant modifiers' cost multipliers, and what `mishapmeasure` hooks add), `difficulty` (F, the
+costliest effect's skill level, 0 to 100, plus 15 per modifier and what hooks add), `severity`
+(F, 0 to 2), `wordsBroken` and `wordsTotal` (I, of the whole phrase), `modifiers` (S, the ids
+meant, broken ones too). Severity is
+
+    0.4 x min(magicka / 200, 1.5) + 0.35 x difficulty / 100 + 0.25 x wordsBroken / wordsTotal
+      + 0.5 x max(0, difficulty - skill) / 100,  clamped to 0..2
+
+Roughly: under 0.35 minor, 0.35 to 0.75 moderate, 0.75 and over severe. A mishap limited with
+`SetMishapSeverity` is only picked inside its range; when none is allowed, it fizzles.
+
+### `mishapmeasure` (0.14.0): a broken cast is measured
+
+Runs before the mishap is picked. `magicka` and `difficulty` (F) are settable: raise them for
+words of yours (Metamagic multiplies magicka by its words' cost and adds 10 difficulty per 1x of
+extra cost). Read-only: `spell`, `key`, `modifiers`, `wordsBroken`, `wordsTotal`, `skill`, `cost`.
+
 ## Words: modifiers, commands, recitations
 
 All words are ordinary words: letters and apostrophes, any number of them. None may be an
@@ -308,6 +326,12 @@ oath, a whole short story) the player reads aloud in cast mode at their own pace
   out there. Registering an id again replaces it. Returns `""` when added, else why not.
   `UnregisterMishap(id)` takes it away. Papyrus: `VoiceCastingApi.RegisterMishap(id, name, weight)`
   and the `VoiceCasting_Mishap` event.
+- `SetMishapSeverity(id, min, max)` (0.14.0): your mishap is only picked at a severity within
+  min..max (0 to 2; 0, 2 is any). Can be called before it is registered. Papyrus: the same name.
+- `BlockCasting(owner, block, reason)` (0.14.0): while any owner blocks, voice casting does
+  nothing (spells, shouts, powers) and the player is told `reason` (the newest blocker's; "" a
+  plain line). `Cast()` still works. Papyrus: `VoiceCastingApi.BlockCasting(owner, block, reason)`.
+  Papyrus also has `GetMishapFloat(name)` / `GetMishapString(name)` for the last mishap's values.
 
 ## A settings page of your own (0.9.6)
 
@@ -442,7 +466,7 @@ is closed, so set them again on each load (`OnPlayerLoadGame`).
 | `VoiceCasting_RecitationQuiet` | `id\|chunks read\|chunks in all\|forgotten` | the fraction read | its spell, or none |
 | `VoiceCasting_Registration` | `what\|key\|incantation` (`registered`, `deregistered`, `changed`) | 0 | the spell |
 | `VoiceCasting_Listening` | | 1 opened, 0 closed | none |
-| `VoiceCasting_Mishap` (0.13.0) | `id\|key\|left\|broken`, for your `RegisterMishap` ids | the spell's cost | the spell meant |
+| `VoiceCasting_Mishap` (0.13.0) | `id\|key\|left\|broken`, for your `RegisterMishap` ids; 0.14.0 appends `\|magicka\|difficulty\|severity\|wordsBroken\|wordsTotal\|modifiers\|skill` | the spell's cost | the spell meant |
 
 `failure` is empty on success, so a successful `VoiceCasting_PostCast` string starts with `|`.
 

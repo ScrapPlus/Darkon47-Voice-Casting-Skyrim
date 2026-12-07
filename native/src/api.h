@@ -115,6 +115,13 @@ namespace api
 	// (VoiceCasting_PreCast, numArg its id) and continues when released or after the hold time.
 	bool hold_casts(const std::string& a_owner, bool a_hold);
 	bool holding();
+
+	// ---- blocked casting (0.14.0) ----
+	// While any owner blocks (a gag, a defeat, ...), the voice casts nothing and says why; Cast()
+	// from a mod still works. a_reason: what the player is told ("" keeps a plain one).
+	bool block_casting(const std::string& a_owner, bool a_block, const std::string& a_reason);
+	// whether casting is blocked; a_reason: the newest blocker's reason
+	bool cast_blocked(std::string& a_reason);
 	void set_hold_seconds(float a_seconds);
 	std::int32_t park(std::shared_ptr<Context> a_context);
 	std::shared_ptr<Context> take(std::int32_t a_id);  // removes it; null when gone
@@ -233,6 +240,8 @@ namespace api
 	bool unregister_modifier(const std::string& a_id);
 	// id -> words, for the recogniser
 	std::vector<std::pair<std::string, std::string>> modifiers();
+	// 0.14.0: a modifier's cost multiplier as Papyrus registered it (1 when none, or a C++ one)
+	float modifier_cost(const std::string& a_id);
 
 	// ---- recitations ----
 	// A passage the player reads aloud in cast mode, in any order and with pauses. What happens to

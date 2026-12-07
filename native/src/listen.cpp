@@ -976,6 +976,11 @@ namespace hearing
 				notify_plain("You are tongue-tied.");
 				return;
 			}
+			if (std::string why; api::cast_blocked(why)) {
+				// 0.14.0: a mod blocks casting (gagged, defeated, ...)
+				notify_plain(why.empty() ? std::string("You cannot cast right now.") : why);
+				return;
+			}
 			const auto what = named(a_key);
 			const bool dry = setting(0x80E, 0.0f) != 0.0f;
 			if (what.kind != What::kSpell) {
@@ -1241,6 +1246,7 @@ namespace hearing
 		// phrase of its own (maybe another spell's); else a mishap. Main thread.
 		void broken_phrase(recog::Heard a_heard, Clock::time_point a_heardAt, const runes::Ending& a_end)
 		{
+			const auto meant = a_heard.modifiers;  // 0.14.0: what was intended, for the mishap's severity
 			a_heard.modifiers = whole_modifiers(a_heard.modifiers, a_end);
 			std::string mods;
 			for (const auto& id : a_heard.modifiers) {
@@ -1278,7 +1284,15 @@ namespace hearing
 			} else if (!a_heard.key.empty()) {
 				intended = named(a_heard.key).spell;
 			}
-			runes::mishap(intended, a_heard.key, a_heard.text, leftText, joined(lost));
+			// every word of the phrase: the spell's, and the meant modifiers' (some of which may have broken)
+			int total = static_cast<int>(a_end.words.size());
+			for (const auto& [mid, words] : api::modifiers()) {
+				if (std::ranges::find(meant, mid) != meant.end()) {
+					total += static_cast<int>(std::ranges::count(plain(words), ' ')) + 1;
+				}
+			}
+			total = (std::max)(total, static_cast<int>(lost.size()));
+			runes::mishap(intended, a_heard.key, a_heard.text, leftText, joined(lost), meant, static_cast<int>(lost.size()), total);
 		}
 
 		void on_heard(const recog::Heard& a_heard)

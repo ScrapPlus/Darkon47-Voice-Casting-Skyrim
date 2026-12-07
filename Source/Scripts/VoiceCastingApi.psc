@@ -53,7 +53,9 @@ EVENTS (RegisterForModEvent; the spell is the event's sender: akSender as Spell)
       GetIncantation when you need one.
 
   "VoiceCasting_Mishap"        0.13.0: one of your RegisterMishap mishaps was chosen (see there)
-      strArg  "id|key|left|broken"    numArg  the spell's magicka cost    sender  the spell
+      strArg  "id|key|left|broken|magicka|difficulty|severity|wordsBroken|wordsTotal|modifiers|skill"
+              (0.14.0 added the fields after broken)
+      numArg  the spell's magicka cost    sender  the spell
 
 KEYS are "Plugin.esp|0x012FCD": the spell's defining plugin, then its local form id.
 
@@ -284,3 +286,26 @@ Bool Function SetModifierHold(String asOwner, Float afSeconds) Global Native
 ; Query("has", "RegisterMishap").
 String Function RegisterMishap(String asId, String asName, Float afWeight) Global Native
 Bool Function UnregisterMishap(String asId) Global Native
+
+; ---- 0.14.0: how bad a mishap is, and blocked casting ----
+; Every failed cast is measured before its mishap is picked, and the event's strArg carries it after
+; the 0.13.0 fields: "id|key|left|broken|magicka|difficulty|severity|wordsBroken|wordsTotal|modifiers|skill"
+;     magicka      what went into it: the cost, times the meant modifiers' cost multipliers
+;     difficulty   the spell's skill level (0 novice .. 100 master), plus 15 for each modifier word
+;                  (and what metamagic adds)
+;     severity     0 to 2, from all of the above and how far the spell was beyond your skill:
+;                  under 0.35 minor, 0.35 to 0.75 moderate, 0.75 and over severe
+;     wordsBroken, wordsTotal   of the whole phrase;  modifiers  "wide,long", the ones meant
+; GetMishapFloat/GetMishapString read the same values (and key, left, broken, heard, cost, mishap) of
+; the last mishap, so a script needn't split strArg. Test with Query("has", "GetMishapFloat").
+Float Function GetMishapFloat(String asName) Global Native
+String Function GetMishapString(String asName) Global Native
+
+; Your mishap is only picked when the severity is within afMin..afMax (0 to 2; 0, 2 is any, the
+; default). Can be called before RegisterMishap. Test with Query("has", "SetMishapSeverity").
+Bool Function SetMishapSeverity(String asId, Float afMin, Float afMax) Global Native
+
+; While any owner blocks casting, the voice casts nothing (spells, shouts and powers) and the player
+; is told asReason ("" a plain line). Cast() from a script still works. abBlock False lifts your block;
+; blocks last until the game is closed. Test with Query("has", "BlockCasting").
+Bool Function BlockCasting(String asOwner, Bool abBlock, String asReason = "") Global Native

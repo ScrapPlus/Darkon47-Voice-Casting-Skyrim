@@ -22,7 +22,7 @@ namespace api
 		std::recursive_mutex g_lock;  // the state below (hooks run outside it)
 
 		constexpr const char* kEvents[] = { Event::kHeard, Event::kCommand, Event::kPreCast, Event::kPostCast, Event::kRegistration, Event::kRecitation, Event::kBurstTick,
-			Event::kBurstEnd, Event::kListening, Event::kModifiers, Event::kMishap };
+			Event::kBurstEnd, Event::kListening, Event::kModifiers, Event::kMishap, Event::kMishapMeasure };
 
 		struct Hooked
 		{
@@ -82,6 +82,7 @@ namespace api
 			ModifierEffect effect;
 		};
 		std::map<std::string, Modifier> g_modifiers;  // id -> words and Papyrus's multipliers
+		std::vector<std::pair<std::string, std::string>> g_blockers;  // 0.14.0: owner -> reason, newest last
 
 		using Clock = std::chrono::steady_clock;
 		// A recitation does nothing with an unfinished reading by itself: its mod decides. What
@@ -392,6 +393,8 @@ namespace api
 			return why.empty() ? "" : why.c_str();
 		}
 		bool i_unregister_mishap(const char* a_id) { return runes::unregister_mishap(text_or_empty(a_id)); }
+		bool i_set_mishap_severity(const char* a_id, float a_min, float a_max) { return runes::set_mishap_severity(text_or_empty(a_id), a_min, a_max); }
+		bool i_block_casting(const char* a_owner, bool a_block, const char* a_reason) { return block_casting(owner_or_default(a_owner), a_block, text_or_empty(a_reason)); }
 
 		// Append only: a function's place in this table never changes (include/VoiceCastingAPI.h).
 		IVoiceCasting g_interface{
@@ -439,6 +442,9 @@ namespace api
 			// 0.13.0
 			i_register_mishap,
 			i_unregister_mishap,
+			// 0.14.0
+			i_set_mishap_severity,
+			i_block_casting,
 		};
 	}
 
@@ -948,6 +954,13 @@ namespace api
 		return out;
 	}
 
+	float modifier_cost(const std::string& a_id)
+	{
+		std::scoped_lock lock(g_lock);
+		const auto       it = g_modifiers.find(incant::lower(a_id));
+		return it == g_modifiers.end() ? 1.0f : it->second.effect.cost;
+	}
+
 	// ---- recitations ----
 
 	std::string register_recitation(const std::string& a_id, const std::string& a_text, RE::SpellItem* a_spell, const RecitationRules& a_rules, ModifierEffect a_atFull)
@@ -1376,6 +1389,28 @@ namespace api
 	{
 		std::scoped_lock lock(g_lock);
 		return !g_holders.empty();
+	}
+
+	// ---- blocked casting ----
+
+	bool block_casting(const std::string& a_owner, bool a_block, const std::string& a_reason)
+	{
+		std::scoped_lock lock(g_lock);
+		std::erase_if(g_blockers, [&](const auto& b) { return b.first == a_owner; });
+		if (a_block) {
+			g_blockers.emplace_back(a_owner, a_reason);
+		}
+		return true;
+	}
+
+	bool cast_blocked(std::string& a_reason)
+	{
+		std::scoped_lock lock(g_lock);
+		if (g_blockers.empty()) {
+			return false;
+		}
+		a_reason = g_blockers.back().second;
+		return true;
 	}
 
 	void set_hold_seconds(float a_seconds)

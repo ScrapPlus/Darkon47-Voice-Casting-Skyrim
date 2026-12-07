@@ -388,7 +388,10 @@ namespace papyrus
 			// "has": is this later-added Papyrus function in this DLL? (older DLLs answer "" to it)
 			if (text_of(a_what) == "has") {
 				const auto name = text_of(a_argument);
-				return name == "ShapedLike" || name == "ShapedCopy" || name == "SetModifierHold" || name == "RegisterMishap" || name == "UnregisterMishap" ? "1" : "";
+				return name == "ShapedLike" || name == "ShapedCopy" || name == "SetModifierHold" || name == "RegisterMishap" || name == "UnregisterMishap" ||
+				               name == "SetMishapSeverity" || name == "GetMishapFloat" || name == "GetMishapString" || name == "BlockCasting" ?
+				           "1" :
+				           "";
 			}
 			return api::query(text_of(a_what), text_of(a_argument));
 		}
@@ -402,6 +405,14 @@ namespace papyrus
 			return runes::register_mishap(text_of(a_id), text_of(a_name), a_weight, nullptr, nullptr);
 		}
 		bool UnregisterMishap(RE::StaticFunctionTag*, RE::BSFixedString a_id) { return runes::unregister_mishap(text_of(a_id)); }
+		// 0.14.0: mishap severity, the last mishap's values, blocked casting
+		bool SetMishapSeverity(RE::StaticFunctionTag*, RE::BSFixedString a_id, float a_min, float a_max) { return runes::set_mishap_severity(text_of(a_id), a_min, a_max); }
+		float GetMishapFloat(RE::StaticFunctionTag*, RE::BSFixedString a_name) { return static_cast<float>(runes::last_mishap_number(text_of(a_name))); }
+		RE::BSFixedString GetMishapString(RE::StaticFunctionTag*, RE::BSFixedString a_name) { return runes::last_mishap_text(text_of(a_name)); }
+		bool BlockCasting(RE::StaticFunctionTag*, RE::BSFixedString a_owner, bool a_block, RE::BSFixedString a_reason)
+		{
+			return api::block_casting(owner_of(a_owner), a_block, text_of(a_reason));
+		}
 		RE::SpellItem* ShapedCopy(RE::StaticFunctionTag*, RE::SpellItem* a_spell, float a_magnitude, float a_duration, float a_area)
 		{
 			return hearing::shaped_copy(a_spell, a_magnitude, a_duration, a_area);
@@ -570,6 +581,10 @@ namespace papyrus
 		a_vm->RegisterFunction("SetModifierHold", kApiScript, SetModifierHold);
 		a_vm->RegisterFunction("RegisterMishap", kApiScript, RegisterMishap);
 		a_vm->RegisterFunction("UnregisterMishap", kApiScript, UnregisterMishap);
+		a_vm->RegisterFunction("SetMishapSeverity", kApiScript, SetMishapSeverity);
+		a_vm->RegisterFunction("GetMishapFloat", kApiScript, GetMishapFloat);
+		a_vm->RegisterFunction("GetMishapString", kApiScript, GetMishapString);
+		a_vm->RegisterFunction("BlockCasting", kApiScript, BlockCasting);
 
 		a_vm->RegisterFunction("GetApiVersion", kApiScript, GetApiVersion);
 		a_vm->RegisterFunction("Deregister", kApiScript, Deregister);

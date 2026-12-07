@@ -46,7 +46,16 @@ namespace runes
 
 	// main thread: the words of a cast broke and what was left casts nothing. Picks a mishap by
 	// weight, offers it to the "mishap" hooks, carries it out.
-	void mishap(RE::SpellItem* a_intended, const std::string& a_key, const std::string& a_heard, const std::string& a_left, const std::string& a_broken);
+	// 0.14.0: a_modifiers, the modifier ids that were meant (broken ones too); a_wordsBroken and
+	// a_wordsTotal, of the whole phrase. They measure how bad it is (severity).
+	void mishap(RE::SpellItem* a_intended, const std::string& a_key, const std::string& a_heard, const std::string& a_left, const std::string& a_broken,
+		const std::vector<std::string>& a_modifiers, int a_wordsBroken, int a_wordsTotal);
+
+	// 0.14.0: a mishap is only picked at a severity within a_min..a_max (kept by id, so it can come first)
+	bool set_mishap_severity(const std::string& a_id, float a_min, float a_max);
+	// 0.14.0: a value of the last mishap's "mishap" event (Papyrus GetMishapFloat/String)
+	double      last_mishap_number(const std::string& a_name);
+	std::string last_mishap_text(const std::string& a_name);
 
 	// the API: "" when added, else why not
 	std::string register_mishap(const std::string& a_id, const std::string& a_name, float a_weight, VoiceCastingAPI::Hook a_hook, void* a_user);
