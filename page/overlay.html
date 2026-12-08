@@ -69,8 +69,9 @@
 <script>
 (function () {
   var S = { s: { enabled: false }, items: [], mods: [], recs: [], tree: null, listening: false, paused: false,
-            text: "", done: false, key: "", lastAt: 0 };
+            text: "", done: false, key: "", lastAt: 0, reading: null };
   var box = document.getElementById("box"), holdTimer = null, idleTimer = null;
+  var follow = VCPredict.follower();  // 0.15.1: the recitation being read, through mishearings
 
   function report(text) {
     if (typeof window.vcAction === "function") window.vcAction(JSON.stringify({ a: "log", text: "overlay: " + String(text).slice(0, 300) }));
@@ -92,14 +93,16 @@
     box.style.top = (s.y * 100) + "vh";
     box.style.opacity = s.opacity;
     box.style.transform = "scale(" + (s.scale || 1) + ")";
-    var any = visible() && VCPredict.render(box, S.tree, { text: S.text, done: S.done, key: S.key }, s, S.mods, S.recs);
+    var any = visible() && VCPredict.render(box, S.tree, { text: S.text, done: S.done, key: S.key, reading: S.reading }, s, S.mods, S.recs);
     box.style.display = any ? "inline-block" : "none";
   }
 
   function idle() {
     S.text = ""; S.done = false; S.key = "";
+    S.reading = s_recite() ? follow.update(S.recs, "", true) : null;
     draw();
   }
+  function s_recite() { return S.s.recitations !== false && S.recs.length > 0; }
 
   // ---- 0.13.0: spell runes ----
   var Runes = (function () {
@@ -113,7 +116,7 @@
       if (!R.s.ghosts || R.ended || !R.words.length) return [];
       var text = R.words.map(function (w) { return w.t; }).join(" ");
       // a recitation being read: the rest of its line
-      var r = VCPredict.reading(S.recs, text);
+      var r = S.reading || VCPredict.reading(S.recs, text);
       if (r && r.rec._words) return (r.rec._words[r.chunk] || []).slice(r.said);
       // a phrase: only when what was heard leads to one phrase alone
       if (!R.tree) return [];
@@ -347,6 +350,8 @@
         break;
       case "vc_predict_recite":
         S.recs = m.recs || [];
+        if (!S.recs.length) follow.reset();
+        S.reading = s_recite() ? follow.update(S.recs, "", true) : null;  // the phrase is over; fresh progress
         break;
       case "vc_predict_state":
         S.listening = !!m.listening;
@@ -365,6 +370,7 @@
       case "vc_predict_guess":
         clearTimeout(holdTimer);
         S.text = m.text || ""; S.done = false; S.key = "";
+        S.reading = s_recite() ? follow.update(S.recs, S.text, false) : null;
         // a phrase that trails off with no result: back to the start after a while
         clearTimeout(idleTimer);
         idleTimer = setTimeout(idle, 3500);
@@ -373,6 +379,7 @@
         clearTimeout(idleTimer);
         clearTimeout(holdTimer);
         S.text = m.text || ""; S.done = true; S.key = m.key || "";
+        S.reading = s_recite() ? follow.update(S.recs, S.text, true) : null;
         holdTimer = setTimeout(idle, Math.max(0, (S.s.hold || 0) * 1000));
         break;
       default:

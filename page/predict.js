@@ -240,6 +240,88 @@
     return best;
   }
 
+  // ---- 0.15.1: following a recitation through mishearings ----
+  // The recogniser often mishears a word of a recitation. The follower keeps its place in the line:
+  // a heard word that is the next one (or the one after it, the next being misheard or skipped)
+  // moves it on; any other word is ignored, so the view neither jumps nor falls back to the spell
+  // tree. It moves to another line or recitation only when the words fit that one better, and lets
+  // go after a while with no fitting word, or once the recitation is all read.
+  var FOLLOW_FOR = 30000;  // ms after the last fitting word
+
+  // from line c, word at: the heard words matched in order, misheard ones skipped
+  function align(lines, c, at, words) {
+    var line = c, pos = at, matched = 0;
+    function step() { pos++; if (pos >= lines[line].length && line + 1 < lines.length) { line++; pos = 0; } }
+    function after(l, p) {  // the word after (l, p)
+      p++;
+      if (p >= lines[l].length) { l++; p = 0; }
+      return l < lines.length && p < lines[l].length ? { line: l, pos: p } : null;
+    }
+    for (var k = 0; k < words.length; k++) {
+      if (line >= lines.length || pos >= lines[line].length) break;  // the end of the recitation
+      var w = words[k];
+      if (lines[line][pos] === w) { step(); matched++; continue; }
+      var n = after(line, pos);
+      if (n && lines[n.line][n.pos] === w) { line = n.line; pos = n.pos; step(); matched++; }
+    }
+    return { chunk: line, said: pos, matched: matched };
+  }
+
+  function follower() {
+    var cur = null, base = null, lastText = "", lastGood = 0;
+    function find(recs, id) { for (var i = 0; i < recs.length; i++) if (recs[i].id === id) return recs[i]; return null; }
+    function done(rec) { return (rec.heard || []).length >= (rec.chunks || []).length; }
+    return {
+      // what is being read now, { rec, chunk, said } or null; text: the phrase heard so far
+      // ("" between phrases), ended: the phrase is over
+      update: function (recs, text, ended) {
+        recs = recs || [];
+        var now = Date.now();
+        if (cur) {
+          var still = find(recs, cur.rec.id);
+          if (!still || done(still) || now - lastGood > FOLLOW_FOR) cur = base = null;
+          else cur.rec = still;
+        }
+        var words = plainWords(text);
+        if (!words.length) { lastText = ""; base = cur ? { chunk: cur.chunk, said: cur.said } : null; return cur; }
+        if (!lastText || words.join(" ").indexOf(lastText) !== 0 && plainWords(lastText)[0] !== words[0]) {
+          base = cur ? { chunk: cur.chunk, said: cur.said } : null;  // a new phrase: from where we were
+        }
+        lastText = words.join(" ");
+        // the line it is in, going on from where it was
+        var go = null;
+        if (cur && base) {
+          var a = align(lineWords(cur.rec), base.chunk, base.said, words);
+          if (a.matched > 0) go = { rec: cur.rec, chunk: a.chunk, said: a.said, matched: a.matched };
+        }
+        // or a line of any recitation, from its start: exactly, or (with nothing followed yet) most of it
+        var exact = reading(recs, text);
+        if (exact && (!go || exact.k > go.matched)) go = { rec: exact.rec, chunk: exact.chunk, said: exact.said, matched: exact.k };
+        if (!go && !cur) {
+          recs.forEach(function (rec) {
+            var lines = lineWords(rec);
+            for (var c = 0; c < lines.length; c++) {
+              if (lines[c][0] !== words[0]) continue;  // it must start like the line does
+              var b = align(lines, c, 0, words);
+              if (b.matched >= 2 && b.matched * 2 >= words.length && (!go || b.matched > go.matched)) go = { rec: rec, chunk: b.chunk, said: b.said, matched: b.matched };
+            }
+          });
+        }
+        if (go) {
+          var moved = !cur || cur.rec !== go.rec || cur.chunk !== go.chunk || cur.said !== go.said;
+          if (moved || go.matched) lastGood = now;
+          if (!cur || cur.rec !== go.rec) base = { chunk: go.chunk, said: go.said - go.matched > 0 ? go.said - go.matched : 0 };
+          cur = { rec: go.rec, chunk: go.chunk, said: go.said };
+        }
+        if (ended) { lastText = ""; base = cur ? { chunk: cur.chunk, said: cur.said } : null; }
+        return cur;  // a misheard word: unchanged
+      },
+      // a phrase ended with no vc_predict_heard (a recitation line was taken): the next starts from here
+      ended: function () { lastText = ""; base = cur ? { chunk: cur.chunk, said: cur.said } : null; },
+      reset: function () { cur = base = null; lastText = ""; }
+    };
+  }
+
   function heardSet(rec) {
     var h = {};
     (rec.heard || []).forEach(function (n) { h[n] = true; });
@@ -311,9 +393,10 @@
     var at = hasTree ? walk(tree, state.text, mods)
                      : { node: null, path: [], rest: plainWords(state.text), lead: [], tail: [] };
 
-    // a recitation's line being read (and the words make no phrase): that, instead of the tree
+    // a recitation's line being read (and the words make no phrase): that, instead of the tree.
+    // 0.15.1: state.reading, the follower's place, holds through misheard words and pauses
     if (recs.length && !state.done && !(at.path.length && !at.rest.length)) {
-      var r = reading(recs, state.text);
+      var r = state.reading !== undefined ? state.reading : reading(recs, state.text);
       if (r) { readingView(target, r, s); return true; }
     }
 
@@ -361,5 +444,5 @@
     return true;
   }
 
-  window.VCPredict = { build: build, render: render, walk: walk, reading: reading };
+  window.VCPredict = { build: build, render: render, walk: walk, reading: reading, follower: follower };
 })();

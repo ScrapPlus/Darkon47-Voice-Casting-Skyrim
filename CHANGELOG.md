@@ -1,4 +1,11 @@
-# Voice Casting changelog: 0.8.5 to 0.15.0
+# Voice Casting changelog: 0.8.5 to 0.15.1
+
+## 0.15.1
+- **Spell Prediction keeps its place in a recitation.** A misheard word no longer throws the view
+  back to the spell tree or to another line: it moves on only when it hears the next word of the
+  line (or the one after, when one was misheard or skipped), and ignores anything else. It stays
+  through pauses between phrases, and lets go once the recitation is read, after 30 seconds with
+  no fitting word. A spell you cast in between shows as usual.
 
 ## 0.15.0
 - **Fixed: the settings page's drop-down menus** (Spell Runes' Script, Damage is, Skill, Which word
