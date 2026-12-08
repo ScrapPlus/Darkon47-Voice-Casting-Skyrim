@@ -51,6 +51,9 @@ namespace runes
 	void mishap(RE::SpellItem* a_intended, const std::string& a_key, const std::string& a_heard, const std::string& a_left, const std::string& a_broken,
 		const std::vector<std::string>& a_modifiers, int a_wordsBroken, int a_wordsTotal);
 
+	// 0.15.0: what the Spell Runes page says of a mishap ("" back to the default); kept by id
+	bool set_mishap_description(const std::string& a_id, const std::string& a_text);
+
 	// 0.14.0: a mishap is only picked at a severity within a_min..a_max (kept by id, so it can come first)
 	bool set_mishap_severity(const std::string& a_id, float a_min, float a_max);
 	// 0.14.0: a value of the last mishap's "mishap" event (Papyrus GetMishapFloat/String)

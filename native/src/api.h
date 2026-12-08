@@ -142,6 +142,7 @@ namespace api
 	bool add_menu_page(const std::string& a_owner, const std::string& a_title, VoiceCastingAPI::Hook a_hook, void* a_user);
 	bool remove_menu_page(const std::string& a_owner, const std::string& a_title);
 	std::vector<std::string> menu_pages();                   // titles
+	std::vector<std::string> menu_owners();                  // 0.15.0: who added each page, in the same order
 	std::vector<MenuOptionData> menu_build(std::int32_t a_page);  // runs the page's hook ("build")
 	// the player changed or clicked option a_option of the page as last built; returns a message to show
 	std::string menu_change(std::int32_t a_page, std::int32_t a_option, const std::string& a_value);

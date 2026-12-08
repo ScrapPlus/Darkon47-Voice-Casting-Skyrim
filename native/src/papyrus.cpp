@@ -5,6 +5,7 @@
 #include "incant.h"
 #include "listen.h"
 #include "page.h"
+#include "mirror.h"
 #include "runes.h"
 #include "table.h"
 #include "train.h"
@@ -389,7 +390,8 @@ namespace papyrus
 			if (text_of(a_what) == "has") {
 				const auto name = text_of(a_argument);
 				return name == "ShapedLike" || name == "ShapedCopy" || name == "SetModifierHold" || name == "RegisterMishap" || name == "UnregisterMishap" ||
-				               name == "SetMishapSeverity" || name == "GetMishapFloat" || name == "GetMishapString" || name == "BlockCasting" ?
+				               name == "SetMishapSeverity" || name == "GetMishapFloat" || name == "GetMishapString" || name == "BlockCasting" ||
+				               name == "SetMishapDescription" || name == "AddMcmHelperPage" ?
 				           "1" :
 				           "";
 			}
@@ -412,6 +414,12 @@ namespace papyrus
 		bool BlockCasting(RE::StaticFunctionTag*, RE::BSFixedString a_owner, bool a_block, RE::BSFixedString a_reason)
 		{
 			return api::block_casting(owner_of(a_owner), a_block, text_of(a_reason));
+		}
+		// 0.15.0: mishap descriptions; an MCM Helper mod's settings on the Add-ons page
+		bool SetMishapDescription(RE::StaticFunctionTag*, RE::BSFixedString a_id, RE::BSFixedString a_text) { return runes::set_mishap_description(text_of(a_id), text_of(a_text)); }
+		bool AddMcmHelperPage(RE::StaticFunctionTag*, RE::BSFixedString a_owner, RE::BSFixedString a_title, RE::BSFixedString a_mod)
+		{
+			return mirror::add(owner_of(a_owner), text_of(a_title), text_of(a_mod));
 		}
 		RE::SpellItem* ShapedCopy(RE::StaticFunctionTag*, RE::SpellItem* a_spell, float a_magnitude, float a_duration, float a_area)
 		{
@@ -585,6 +593,8 @@ namespace papyrus
 		a_vm->RegisterFunction("GetMishapFloat", kApiScript, GetMishapFloat);
 		a_vm->RegisterFunction("GetMishapString", kApiScript, GetMishapString);
 		a_vm->RegisterFunction("BlockCasting", kApiScript, BlockCasting);
+		a_vm->RegisterFunction("SetMishapDescription", kApiScript, SetMishapDescription);
+		a_vm->RegisterFunction("AddMcmHelperPage", kApiScript, AddMcmHelperPage);
 
 		a_vm->RegisterFunction("GetApiVersion", kApiScript, GetApiVersion);
 		a_vm->RegisterFunction("Deregister", kApiScript, Deregister);

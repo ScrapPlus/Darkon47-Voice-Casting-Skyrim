@@ -37,6 +37,7 @@ namespace
 SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
+	SKSE::AllocTrampoline(64);  // 0.15.0: the runes' hit hook
 	logs::info("VoiceCasting {} loaded", SKSE::GetPluginVersion().string());
 	SKSE::GetPapyrusInterface()->Register(papyrus::register_functions);
 	SKSE::GetMessagingInterface()->RegisterListener(on_message);

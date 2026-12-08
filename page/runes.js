@@ -5,30 +5,36 @@
 //   script 1  Dragon claw marks: three claw strokes on a 3x4 grid, a different three for every letter
 //   script 2  Mage glyphs: a stem with marks hung on it, read off the letter's number in bits
 //   script 3  A font of your own: fonts/custom.woff2 (or .woff, .ttf, .otf) beside this file, else Plain
+//   script 4  Oblivion script (0.15.0): fonts/daedric.woff2 (.woff, .ttf, .otf) when there is one, else
+//             Daedric-style letters drawn here: a pointed blade with barbs and hooks, by the letter's number
 //
 // The glyphs are made here, from rules, so they are the same in every game and need no files.
 (function () {
   "use strict";
   var NS = "http://www.w3.org/2000/svg";
 
-  // ---- the custom font: the first of these that loads ----
-  var fontState = "none";  // none | loading | ready | missing
-  function loadFont() {
-    if (fontState !== "none") return;
-    fontState = "loading";
+  // ---- fonts of the player's own: the first file of each name that loads ----
+  // custom: "A font of your own"; daedric: Oblivion script's (0.15.0)
+  var fonts = { custom: { family: "VCRunesCustom", state: "none" }, daedric: { family: "VCRunesDaedric", state: "none" } };
+  function loadFont(name) {
+    var f = fonts[name || "custom"];
+    if (!f || f.state !== "none") return;
+    f.state = "loading";
+    var base = "fonts/" + (name || "custom");
     var css = document.createElement("style");
-    css.textContent = "@font-face { font-family: 'VCRunesCustom'; src: url('fonts/custom.woff2') format('woff2'), url('fonts/custom.woff') format('woff'), " +
-                      "url('fonts/custom.ttf') format('truetype'), url('fonts/custom.otf') format('opentype'); }";
+    css.textContent = "@font-face { font-family: '" + f.family + "'; src: url('" + base + ".woff2') format('woff2'), url('" + base + ".woff') format('woff'), " +
+                      "url('" + base + ".ttf') format('truetype'), url('" + base + ".otf') format('opentype'); }";
     (document.head || document.documentElement).appendChild(css);
     if (document.fonts && document.fonts.load) {
-      document.fonts.load("32px VCRunesCustom").then(function (list) {
-        fontState = list && list.length ? "ready" : "missing";
+      document.fonts.load("32px " + f.family).then(function (list) {
+        f.state = list && list.length ? "ready" : "missing";
         if (window.VCRunes.onfont) window.VCRunes.onfont();
-      }, function () { fontState = "missing"; });
+      }, function () { f.state = "missing"; if (window.VCRunes.onfont) window.VCRunes.onfont(); });
     } else {
-      fontState = "ready";
+      f.state = name === "daedric" ? "missing" : "ready";  // no way to tell: the drawn letters are the safe guess
     }
   }
+  function fontState() { return fonts.custom.state + "/" + fonts.daedric.state; }
 
   // ---- Draconic: the strokes a letter is made of ----
   // grid points, x 0..2, y 0..3, as a cell 30 wide and 40 high
@@ -104,11 +110,33 @@
     }
   }
 
+  // ---- Oblivion script (0.15.0): Daedric-style letters, made here ----
+  // A pointed blade, its lean and the barbs, hooks and spurs on it read off the letter's number.
+  function poly(svg, pts, color) {
+    var p = document.createElementNS(NS, "path");
+    p.setAttribute("d", "M" + pts.map(function (q) { return q[0] + " " + q[1]; }).join(" L") + " Z");
+    p.setAttribute("fill", color);
+    svg.appendChild(p);
+  }
+  function daedric(svg, ch, color) {
+    var i = letterIndex(ch);
+    if (i < 0) { poly(svg, [[13, 2], [17, 2], [15, 10]], color); return; }
+    var n = i + 1, lean = ((n * 7) % 5 - 2) * 1.5;     // the blade's lean
+    var top = [15 + lean, 2], bottom = [15 - lean, 40];
+    poly(svg, [top, [18.5, 21], bottom, [11.5, 21]], color);  // the blade: a long thin diamond
+    if (n & 1) poly(svg, [[15 + lean * 0.7, 9], [4, 5], [10, 13]], color);            // a barb up and left
+    if (n & 2) poly(svg, [[16, 18], [27, 14], [24, 19], [17, 23]], color);            // a spur to the right
+    if (n & 4) arc(svg, "M13 30 Q4 30 7 38", color);                                  // a hook low on the left
+    if (n & 8) poly(svg, [[8, 24], [24, 21], [23, 24], [8, 27]], color);              // a slanted crossbar
+    if (n & 16) poly(svg, [[17, 33], [27, 39], [21, 33], [26, 27]], color);           // a forked foot
+    if (n % 3 === 0) poly(svg, [[15 + lean, 2], [11 + lean, 0], [19 + lean, 0]], color);  // a crown on the tip
+  }
+
   function glyph(ch, script, color) {
     var svg = document.createElementNS(NS, "svg");
     svg.setAttribute("viewBox", "0 0 30 42");
     svg.setAttribute("class", "vcr-glyph");
-    if (script === 1) dragon(svg, ch, color); else mage(svg, ch, color);
+    if (script === 1) dragon(svg, ch, color); else if (script === 4) daedric(svg, ch, color); else mage(svg, ch, color);
     return svg;
   }
 
@@ -117,18 +145,19 @@
     var box = document.createElement("span");
     box.className = "vcr-letters";
     var letters = String(text || "").toLowerCase().replace(/[^a-z']/g, "");
-    if (script === 3) {
-      loadFont();
-      if (fontState === "ready") {
+    if (script === 3 || script === 4) {
+      var name = script === 3 ? "custom" : "daedric";
+      loadFont(name);
+      if (fonts[name].state === "ready") {
         box.textContent = letters;
-        box.style.fontFamily = "VCRunesCustom, serif";
+        box.style.fontFamily = fonts[name].family + ", serif";
         box.style.color = color;
         box.className += " vcr-text";
         return box;
       }
-      script = 0;
+      if (script === 3) script = 0;  // no font of your own: plain letters; Oblivion script draws its own
     }
-    if (script !== 1 && script !== 2) {
+    if (script !== 1 && script !== 2 && script !== 4) {
       box.textContent = letters;
       box.style.color = color;
       box.className += " vcr-text";
@@ -138,5 +167,5 @@
     return box;
   }
 
-  window.VCRunes = { word: word, fontState: function () { return fontState; }, loadFont: loadFont, onfont: null };
+  window.VCRunes = { word: word, fontState: fontState, loadFont: loadFont, onfont: null };
 })();

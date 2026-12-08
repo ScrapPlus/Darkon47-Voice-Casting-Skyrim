@@ -1,4 +1,30 @@
-# Voice Casting changelog: 0.8.5 to 0.14.0
+# Voice Casting changelog: 0.8.5 to 0.15.0
+
+## 0.15.0
+- **Fixed: the settings page's drop-down menus** (Spell Runes' Script, Damage is, Skill, Which word
+  takes it; Spell Prediction's Show it) always showed their first choice, so a change looked as if
+  it hadn't happened. They show what is set now.
+- **Spell Runes on by default, and words breakable by default**, with weaker words (toughness 5 +
+  0.25 per skill point) and "A shared pool" taking the damage. A Runes.json from 0.13/0.14 still
+  on the old defaults takes the new ones; settings you changed stay.
+- **The runes form a circle around you** as you speak: each word takes its place on a slowly
+  turning ring at chest height, nearer ones larger. Size, height, turning speed and how many runes
+  a turn holds are settings; "A line over your head" is the old look.
+- **Which word takes it: Where you are hit.** The rune of the circle nearest the side a hit came
+  from takes it.
+- **Armor doesn't protect the runes (option).** A weapon or arrow hit counts at its full strength,
+  before armor and blocking; you are still protected.
+- **Skill** for toughness can be one school of your choice or the five schools added up, besides
+  the best and the average.
+- **A word's toughness can be 0 or less:** words then break as they are said, until your skill
+  makes up for it. A way to keep voice casting for the skilled.
+- **Oblivion script:** Daedric-style letters, or a Daedric font of your own (fonts/daedric.ttf,
+  .otf, .woff or .woff2).
+- **Add-ons page:** only add-ons are listed (Spell Runes counts as one). Chosen Shouts and Powers
+  is on the Shouts and Powers tab, Spell Prediction has a tab of its own.
+- For add-on authors (API): **SetMishapDescription** gives a mishap its text on the Spell Runes
+  page; **AddMcmHelperPage** (Papyrus) shows an MCM Helper mod's settings on the Add-ons page,
+  saved through MCM Helper. Wanton Words 0.4.0 and Silenced 0.2.0 use both.
 
 ## 0.14.0
 - **Mishaps know what was intended.** A cast whose broken runes leave nothing castable is now

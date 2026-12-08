@@ -395,6 +395,7 @@ namespace api
 		bool i_unregister_mishap(const char* a_id) { return runes::unregister_mishap(text_or_empty(a_id)); }
 		bool i_set_mishap_severity(const char* a_id, float a_min, float a_max) { return runes::set_mishap_severity(text_or_empty(a_id), a_min, a_max); }
 		bool i_block_casting(const char* a_owner, bool a_block, const char* a_reason) { return block_casting(owner_or_default(a_owner), a_block, text_or_empty(a_reason)); }
+		bool i_set_mishap_description(const char* a_id, const char* a_text) { return runes::set_mishap_description(text_or_empty(a_id), text_or_empty(a_text)); }
 
 		// Append only: a function's place in this table never changes (include/VoiceCastingAPI.h).
 		IVoiceCasting g_interface{
@@ -445,6 +446,8 @@ namespace api
 			// 0.14.0
 			i_set_mishap_severity,
 			i_block_casting,
+			// 0.15.0
+			i_set_mishap_description,
 		};
 	}
 
@@ -1550,6 +1553,16 @@ namespace api
 		std::vector<std::string> out;
 		for (const auto& page : g_menuPages) {
 			out.push_back(page.title);
+		}
+		return out;
+	}
+
+	std::vector<std::string> menu_owners()
+	{
+		std::scoped_lock         lock(g_lock);
+		std::vector<std::string> out;
+		for (const auto& page : g_menuPages) {
+			out.push_back(page.owner);
 		}
 		return out;
 	}

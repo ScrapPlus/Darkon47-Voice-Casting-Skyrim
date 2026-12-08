@@ -309,3 +309,15 @@ Bool Function SetMishapSeverity(String asId, Float afMin, Float afMax) Global Na
 ; is told asReason ("" a plain line). Cast() from a script still works. abBlock False lifts your block;
 ; blocks last until the game is closed. Test with Query("has", "BlockCasting").
 Bool Function BlockCasting(String asOwner, Bool abBlock, String asReason = "") Global Native
+
+; ---- 0.15.0 ----
+; What the Spell Runes page says of your mishap (its weight slider's help); "" puts the default back.
+; Can be called before RegisterMishap. Test with Query("has", "SetMishapDescription").
+Bool Function SetMishapDescription(String asId, String asText) Global Native
+
+; Your MCM Helper settings on Voice Casting's Add-ons page as well: asModName is your config.json's
+; modName (Data/MCM/Config/<asModName>/config.json); every MCM page becomes an Add-ons page
+; ("asTitle: page" when there are several). Call it on every load. A change made there goes to MCM
+; Helper (MCM.SetModSetting*), then comes to you as the mod event "VoiceCasting_McmChange" with
+; strArg "<asModName>|<setting id>". Test with Query("has", "AddMcmHelperPage").
+Bool Function AddMcmHelperPage(String asOwner, String asTitle, String asModName) Global Native

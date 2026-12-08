@@ -659,16 +659,43 @@
   }
 
   // ---- the add-ons' pages ----
+  // 0.15.0: pages served by the API. Voice Casting's own (owner "Voice Casting") are not add-ons:
+  // Chosen Shouts and Powers shows on the Shouts and Powers tab, any other gets a tab of its own.
+  // Spell Runes stays with the add-ons.
+  var OWN = "Voice Casting", CHOSEN = "Chosen Shouts and Powers", ADDON_OWN = { "Spell Runes": true };
+  function isAddon(A, i) { return (A.owners ? A.owners[i] : "") !== OWN || !!ADDON_OWN[A.pages[i]]; }
+  function ownTabs() {
+    var A = S.addons, out = [];
+    if (!A) return out;
+    A.pages.forEach(function (t, i) { if (!isAddon(A, i) && t !== CHOSEN) out.push(t); });
+    return out;
+  }
+  function askAddons() { if (!S.addonsAsked) { S.addonsAsked = true; sendRaw({ a: "addon", page: -1 }); } }
+  // one page of Voice Casting's own, by title
+  function apiPageRows(target, title) {
+    var A = S.addons;
+    if (!A) { target.appendChild(el("div", "empty", "Loading...")); askAddons(); return; }
+    var at = A.pages.indexOf(title);
+    if (at < 0) return;
+    if (A.page !== at) { target.appendChild(el("div", "empty", "Loading...")); sendRaw({ a: "addon", page: at }); return; }
+    renderRows(target, A);
+  }
   function addonRows(target) {
     var A = S.addons;
-    if (!A) { target.appendChild(el("div", "empty", "Loading...")); sendRaw({ a: "addon", page: 0 }); return; }
-    if (!A.pages.length) { target.appendChild(el("div", "empty", "No add-on has settings here.")); return; }
+    if (!A) { target.appendChild(el("div", "empty", "Loading...")); askAddons(); return; }
+    var list = [];
+    A.pages.forEach(function (t, i) { if (isAddon(A, i)) list.push(i); });
+    if (!list.length) { target.appendChild(el("div", "empty", "No add-on has settings here.")); return; }
+    if (list.indexOf(A.page) < 0) { target.appendChild(el("div", "empty", "Loading...")); sendRaw({ a: "addon", page: list[0] }); return; }
     var tools = el("div", "tools"), sel = document.createElement("select");
-    A.pages.forEach(function (t, i) { var o = el("option", "", t); o.value = i; sel.appendChild(o); });
+    list.forEach(function (i) { var o = el("option", "", A.pages[i]); o.value = i; sel.appendChild(o); });
     sel.value = A.page;
     sel.onchange = function () { sendRaw({ a: "addon", page: parseInt(sel.value, 10) }); };
     tools.appendChild(el("span", "", "Add-on")); tools.appendChild(sel);
     target.appendChild(tools);
+    renderRows(target, A);
+  }
+  function renderRows(target, A) {
     var cols = el("div", "cols"), col = el("div", "col");
     cols.appendChild(col);
     var change = function (i, v) { sendRaw({ a: "addon", page: A.page, option: i, value: String(v) }); };
@@ -695,7 +722,10 @@
       } else if (o.type === "menu") {
         var sel2 = document.createElement("select"), opts = (o.extra || "").split("|");
         opts.forEach(function (t, j) { var e = el("option", "", t); e.value = j; sel2.appendChild(e); });
-        var at = opts.indexOf(o.value); sel2.value = at < 0 ? 0 : at;
+        // the value is the chosen option's number (Voice Casting's pages) or its text (others')
+        var at = opts.indexOf(o.value);
+        if (at < 0 && /^\d+$/.test(String(o.value)) && +o.value < opts.length) at = +o.value;
+        sel2.value = at < 0 ? 0 : at;
         sel2.onchange = function () { change(i, sel2.value); };
         main.appendChild(sel2);
       } else if (o.type === "color") {
@@ -739,6 +769,7 @@
   function pages() {
     var out = [];
     (MCM.pages || []).forEach(function (p) { out.push({ name: p.pageDisplayName, content: p.content || [] }); });
+    ownTabs().forEach(function (t) { out.push({ name: t, content: [], api: true }); });
     return out;
   }
 
@@ -770,6 +801,8 @@
       renderList();
     } else if (page.name === "Add-ons") {
       addonRows(body);
+    } else if (page.api) {
+      apiPageRows(body, page.name);
     } else if (page.name === "Voice Training") {
       settingsColumns(page.content, body);
       trainingPage(body);
@@ -786,6 +819,7 @@
           row.appendChild(el("div", "help", "On: only the " + g[0] + " you mark as chosen (select one below) answer the voice, your phrases for the others included. Off: every one that is switched on answers."));
           body.appendChild(row);
         });
+        apiPageRows(body, CHOSEN);
         body.appendChild(searchBox(body, "find a shout, power or phrase"));
         listTarget = el("div"); listKind = "shouts";
         body.appendChild(listTarget);
@@ -818,6 +852,8 @@
     switch (m.kind) {
       case "vc_opened":
         S.addons = null;
+        S.addonsAsked = false;
+        askAddons();
         break;
       case "vc_state":
         parseState(m.text || "");
@@ -875,7 +911,7 @@
         if (S.addons) sendRaw({ a: "addon", page: S.addons.page });  // the Chosen page may be the one on show
         break;
       case "vc_addons":
-        S.addons = { pages: m.pages || [], page: m.page || 0, rows: m.rows || [] };
+        S.addons = { pages: m.pages || [], owners: m.owners || [], page: typeof m.page === "number" ? m.page : 0, rows: m.rows || [] };
         if (m.message) toast(m.message);
         break;
       default:
@@ -888,7 +924,7 @@
   render();
   // the host adds window.vcAction once the page has loaded: ask for everything as soon as it is there
   var tries = 0, wait = setInterval(function () {
-    if (typeof window.vcAction === "function") { clearInterval(wait); send("refresh"); }
+    if (typeof window.vcAction === "function") { clearInterval(wait); send("refresh"); askAddons(); }
     else if (++tries > 100) clearInterval(wait);
   }, 200);
 })();

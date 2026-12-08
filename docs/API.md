@@ -249,6 +249,12 @@ meant, broken ones too). Severity is
 Roughly: under 0.35 minor, 0.35 to 0.75 moderate, 0.75 and over severe. A mishap limited with
 `SetMishapSeverity` is only picked inside its range; when none is allowed, it fizzles.
 
+### Mishap descriptions (0.15.0)
+
+`SetMishapDescription(id, text)` sets the help the Spell Runes page shows under your mishap's
+weight slider ("" puts the default back: "<name> (added by another mod)"). Kept by id, so it can
+come before `RegisterMishap`. Papyrus: `VoiceCastingApi.SetMishapDescription(id, text)`.
+
 ### `mishapmeasure` (0.14.0): a broken cast is measured
 
 Runs before the mishap is picked. `magicka` and `difficulty` (F) are settable: raise them for
@@ -334,6 +340,16 @@ oath, a whole short story) the player reads aloud in cast mode at their own pace
   Papyrus also has `GetMishapFloat(name)` / `GetMishapString(name)` for the last mishap's values.
 
 ## A settings page of your own (0.9.6)
+
+**From Papyrus, with MCM Helper (0.15.0):** `VoiceCastingApi.AddMcmHelperPage(owner, title, modName)`
+shows your MCM Helper config (Data/MCM/Config/<modName>/config.json) on the Add-ons page, one
+page per MCM page ("title: page" when there are several). Toggles, sliders, steppers, enums and
+menus, inputs, colours, headers and text are shown; keymaps and function buttons are not. A change
+is saved through MCM Helper (MCM.SetModSetting*), then sent as the mod event
+`VoiceCasting_McmChange`, strArg `"<modName>|<setting id>"`. Call it on every load.
+
+Pages added by "Voice Casting" itself are not listed as add-ons on the settings page (Spell Runes
+is the exception); give your pages your own owner name.
 
 An add-on doesn't need its own ESP, quest or MCM script to have settings. `AddMenuPage(owner,
 title, hook, user)` puts a page on the **Add-ons** page of Voice Casting's MCM, and Voice Casting

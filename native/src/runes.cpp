@@ -47,10 +47,17 @@ namespace runes
 		}
 
 		// ---- Runes.json ----
+		constexpr int kSettingsVersion = 2;  // 0.15.0: new defaults (on, breakable, weaker words, a shared pool)
+
 		struct Settings
 		{
-			bool          enabled = false;
-			int           script = 1;  // 0 plain letters, 1 dragon claw marks, 2 mage glyphs, 3 a font of your own
+			bool          enabled = true;
+			int           script = 1;  // 0 plain letters, 1 dragon claw marks, 2 mage glyphs, 3 a font of your own, 4 Oblivion script (Daedric)
+			int           layout = 0;  // 0.15.0: 0 a circle around you, 1 a line over your head
+			double        radius = 70.0;      // the circle's, game units
+			double        ringHeight = 90.0;  // over your feet
+			double        spin = 20.0;        // degrees a second
+			int           slots = 10;         // runes a full turn holds
 			bool          ghosts = true;
 			std::uint32_t color = 0xE8F4FF;   // spoken words
 			std::uint32_t ghost = 0x9AA3AD;   // words still to come
@@ -62,14 +69,17 @@ namespace runes
 			double        fy = 0.3;
 			double        hold = 1.5;  // seconds the finished phrase stays
 
-			bool   damage = false;
+			bool   damage = true;
 			int    measure = 0;  // 0 health lost, 1 hits taken, 2 both
+			bool   incoming = false;  // 0.15.0: a hit's damage before armor and blocking
 			double hitDamage = 10.0;
 			double multiplier = 1.0;
-			double base = 25.0;     // a word's toughness: base + perSkill x skill
-			double perSkill = 0.75;
-			int    skill = 0;       // 0 best magic school, 1 the five schools' average, 2 none
-			int    target = 0;      // 0 the newest word, 1 the oldest, 2 a random one, 3 split, 4 every word, 5 shared pool
+			double base = 5.0;      // a word's toughness: base + perSkill x skill (0 or less: words break as they are said)
+			double perSkill = 0.25;
+			int    skill = 0;       // 0 best magic school, 1 the five schools' average, 2 none, 3 their sum,
+			                        // 4..8 Alteration, Conjuration, Destruction, Illusion, Restoration (0.15.0)
+			int    target = 5;      // 0 the newest word, 1 the oldest, 2 a random one, 3 split, 4 every word, 5 shared pool,
+			                        // 6 where you are hit (0.15.0)
 			bool   carry = false;   // what breaks a word goes on to the next
 			bool   leftovers = true;
 			std::map<std::string, double> weights;  // by mishap id (unset: its default)
@@ -102,6 +112,11 @@ namespace runes
 		std::string         g_lastPos;
 		std::mt19937        g_random{ std::random_device{}() };
 		std::map<std::string, std::pair<double, double>> g_severity;  // 0.14.0: mishap id -> the severities it may happen at
+		std::map<std::string, std::string>               g_descriptions;  // 0.15.0: mishap id -> its description
+		double            g_absorbed = 0.0;   // 0.15.0: damage armor and blocking took from hits, this phrase
+		double            g_hitAngle = 0.0;   // 0.15.0: where the last hit came from, degrees clockwise from your front
+		Clock::time_point g_hitAt{};
+		Clock::time_point g_phraseStart{};    // the circle turns from here
 		api::Context        g_lastMishap;                          // 0.14.0: the last "mishap" event's values
 
 		// 0.14.0: how bad a failed cast is, 0 to 2: how much magicka went in, how hard the spell
@@ -137,7 +152,8 @@ namespace runes
 			for (const auto& [id, w] : s.weights) {
 				weights[id] = w;
 			}
-			return { { "enabled", s.enabled }, { "script", s.script }, { "ghosts", s.ghosts }, { "color", hex(s.color) }, { "ghost", hex(s.ghost) }, { "broken", hex(s.broken) },
+			return { { "version", kSettingsVersion }, { "enabled", s.enabled }, { "script", s.script }, { "layout", s.layout }, { "radius", s.radius },
+				{ "ringHeight", s.ringHeight }, { "spin", s.spin }, { "slots", s.slots }, { "incoming", s.incoming }, { "ghosts", s.ghosts }, { "color", hex(s.color) }, { "ghost", hex(s.ghost) }, { "broken", hex(s.broken) },
 				{ "scale", s.scale }, { "opacity", s.opacity }, { "height", s.height }, { "fx", s.fx }, { "fy", s.fy }, { "hold", s.hold }, { "damage", s.damage },
 				{ "measure", s.measure }, { "hitDamage", s.hitDamage }, { "multiplier", s.multiplier }, { "base", s.base }, { "perSkill", s.perSkill }, { "skill", s.skill },
 				{ "target", s.target }, { "carry", s.carry }, { "leftovers", s.leftovers }, { "weights", weights }, { "drain", s.drain }, { "backlash", s.backlash },
@@ -146,7 +162,12 @@ namespace runes
 
 		void clamp(Settings& s)
 		{
-			s.script = std::clamp(s.script, 0, 3);
+			s.script = std::clamp(s.script, 0, 4);
+			s.layout = std::clamp(s.layout, 0, 1);
+			s.radius = std::clamp(s.radius, 20.0, 300.0);
+			s.ringHeight = std::clamp(s.ringHeight, 0.0, 250.0);
+			s.spin = std::clamp(s.spin, -180.0, 180.0);
+			s.slots = std::clamp(s.slots, 3, 24);
 			s.scale = std::clamp(s.scale, 0.4, 3.0);
 			s.opacity = std::clamp(s.opacity, 0.2, 1.0);
 			s.height = std::clamp(s.height, -40.0, 120.0);
@@ -156,10 +177,10 @@ namespace runes
 			s.measure = std::clamp(s.measure, 0, 2);
 			s.hitDamage = std::clamp(s.hitDamage, 0.0, 500.0);
 			s.multiplier = std::clamp(s.multiplier, 0.0, 10.0);
-			s.base = std::clamp(s.base, 1.0, 1000.0);
+			s.base = std::clamp(s.base, -1000.0, 1000.0);
 			s.perSkill = std::clamp(s.perSkill, 0.0, 20.0);
-			s.skill = std::clamp(s.skill, 0, 2);
-			s.target = std::clamp(s.target, 0, 5);
+			s.skill = std::clamp(s.skill, 0, 8);
+			s.target = std::clamp(s.target, 0, 6);
 			for (auto& [id, w] : s.weights) {
 				w = std::clamp(w, 0.0, 100.0);
 			}
@@ -179,6 +200,12 @@ namespace runes
 				const auto j = json::parse(in, nullptr, true, true);
 				s.enabled = j.value("enabled", s.enabled);
 				s.script = j.value("script", s.script);
+				s.layout = j.value("layout", s.layout);
+				s.radius = j.value("radius", s.radius);
+				s.ringHeight = j.value("ringHeight", s.ringHeight);
+				s.spin = j.value("spin", s.spin);
+				s.slots = j.value("slots", s.slots);
+				s.incoming = j.value("incoming", s.incoming);
 				s.ghosts = j.value("ghosts", s.ghosts);
 				s.color = parse_color(j.value("color", json{}), s.color);
 				s.ghost = parse_color(j.value("ghost", json{}), s.ghost);
@@ -210,6 +237,15 @@ namespace runes
 				s.backlash = j.value("backlash", s.backlash);
 				s.tied = j.value("tied", s.tied);
 				s.notify = j.value("notify", s.notify);
+				if (j.value("version", 1) < 2) {
+					// 0.15.0: a file from 0.13/0.14 holds every setting, the old defaults too; those
+					// that are still the old defaults take the new ones
+					if (!j.value("enabled", false)) s.enabled = true;
+					if (!j.value("damage", false)) s.damage = true;
+					if (j.value("target", 0) == 0) s.target = 5;
+					if (j.value("base", 25.0) == 25.0) s.base = 5.0;
+					if (j.value("perSkill", 0.75) == 0.75) s.perSkill = 0.25;
+				}
 			} catch (const std::exception& e) {
 				logs::warn("runes: {} could not be read ({}); using the defaults", kFile, e.what());
 			}
@@ -297,6 +333,18 @@ namespace runes
 
 		double toughness(const Settings& s) { return s.base + s.perSkill * g_skill; }
 
+		// 0.15.0: the circle. Rune k sits at angle(k) degrees, clockwise from your front.
+		double ring_turn(const Settings& s)
+		{
+			const double t = std::chrono::duration<double>(Clock::now() - g_phraseStart).count();
+			return std::fmod(s.spin * t, 360.0);
+		}
+		double angle_gap(double a, double b)
+		{
+			double d = std::fmod(std::fabs(a - b), 360.0);
+			return d > 180.0 ? 360.0 - d : d;
+		}
+
 		// under g_lock: the damage lands; true when a rune broke
 		bool hurt(double a_amount, std::vector<int>& a_broke)
 		{
@@ -331,6 +379,20 @@ namespace runes
 				if (s.target == 2) {
 					return alive[std::uniform_int_distribution<std::size_t>(0, alive.size() - 1)(g_random)];
 				}
+				if (s.target == 6 && Clock::now() - g_hitAt < 800ms) {
+					// 0.15.0: the rune nearest where the hit came from
+					const double turn = ring_turn(s), step = 360.0 / s.slots;
+					int          best = alive.back();
+					double       gap = 1e9;
+					for (const int i : alive) {
+						const double g = angle_gap(turn + step * i, g_hitAngle);
+						if (g < gap) {
+							gap = g;
+							best = i;
+						}
+					}
+					return best;
+				}
 				return alive.back();  // the newest
 			};
 			double amount = a_amount;
@@ -348,8 +410,8 @@ namespace runes
 			case 5:  // a shared pool: when it fills, a random word shatters
 				g_pool += amount;
 				while (!alive.empty()) {
-					const double need = toughness(s);
-					if (g_pool < need) {
+					const double need = (std::max)(toughness(s), 0.0);
+					if (g_pool < need || (need <= 0.0 && g_pool <= 0.0)) {
 						break;
 					}
 					g_pool -= need;
@@ -409,16 +471,19 @@ namespace runes
 			if (!player || a_how == 2) {
 				return 0.0;
 			}
-			auto*      av = player->AsActorValueOwner();
-			const auto schools = { RE::ActorValue::kAlteration, RE::ActorValue::kConjuration, RE::ActorValue::kDestruction, RE::ActorValue::kIllusion,
-				RE::ActorValue::kRestoration };
+			auto*                                 av = player->AsActorValueOwner();
+			constexpr std::array<RE::ActorValue, 5> schools{ RE::ActorValue::kAlteration, RE::ActorValue::kConjuration, RE::ActorValue::kDestruction,
+				RE::ActorValue::kIllusion, RE::ActorValue::kRestoration };
+			if (a_how >= 4 && a_how <= 8) {
+				return av->GetActorValue(schools[a_how - 4]);  // 0.15.0: one school of your choice
+			}
 			double best = 0.0, sum = 0.0;
 			for (const auto school : schools) {
 				const double v = av->GetActorValue(school);
 				best = (std::max)(best, v);
 				sum += v;
 			}
-			return a_how == 1 ? sum / 5.0 : best;
+			return a_how == 1 ? sum / 5.0 : a_how == 3 ? sum : best;
 		}
 
 		bool first_person()
@@ -452,6 +517,43 @@ namespace runes
 			return std::format("{:.3f},{:.3f}", x, 1.0f - y);
 		}
 
+		// 0.15.0: the circle around the player, on screen: every 15 degrees (clockwise from their
+		// front) a point [x, y, size] or 0 where it is off screen; and its middle
+		json ring_points(const Settings& s)
+		{
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			auto* camera = RE::Main::WorldRootCamera();
+			auto* root = player ? player->Get3D(false) : nullptr;
+			if (!root || !camera) {
+				return {};
+			}
+			const RE::NiPoint3 eye = camera->world.translate;
+			RE::NiPoint3       middle = player->GetPosition();
+			middle.z += static_cast<float>(s.ringHeight);
+			const double heading = player->GetAngleZ();
+			const double reach = (std::max)(1.0f, eye.GetDistance(middle));
+			json         pts = json::array();
+			for (int i = 0; i < 24; ++i) {
+				const double a = heading + (i * 15.0) * std::numbers::pi / 180.0;
+				RE::NiPoint3 at = middle;
+				at.x += static_cast<float>(std::sin(a) * s.radius);
+				at.y += static_cast<float>(std::cos(a) * s.radius);
+				float x = 0.0f, y = 0.0f, z = 0.0f;
+				if (!camera->WorldPtToScreenPt3(at, x, y, z, 1e-5f) || z < 0.0f) {
+					pts.push_back(0);
+					continue;
+				}
+				const double size = std::clamp(reach / (std::max)(1.0f, eye.GetDistance(at)), 0.4, 2.5);
+				pts.push_back({ std::round(x * 1000.0) / 1000.0, std::round((1.0 - y) * 1000.0) / 1000.0, std::round(size * 100.0) / 100.0 });
+			}
+			json  out{ { "pts", std::move(pts) } };
+			float x = 0.0f, y = 0.0f, z = 0.0f;
+			if (camera->WorldPtToScreenPt3(middle, x, y, z, 1e-5f) && z >= 0.0f) {
+				out["c"] = { x, 1.0f - y };
+			}
+			return out;
+		}
+
 		void tick()
 		{
 			const auto s = current();
@@ -465,7 +567,7 @@ namespace runes
 			const auto now = Clock::now();
 			const float health = player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
 			bool        active, ended = false;
-			double      lost = 0.0;
+			double      lost = 0.0, absorbed = 0.0;
 			{
 				std::scoped_lock lock(g_lock);
 				g_skill = player_skill(s.skill);
@@ -482,16 +584,37 @@ namespace runes
 				if (g_active && g_lastHealth >= 0.0f && health < g_lastHealth) {
 					lost = g_lastHealth - health;
 				}
+				absorbed = std::exchange(g_absorbed, 0.0);
 				g_lastHealth = g_active ? health : -1.0f;
 				active = g_active || now - g_endedAt < std::chrono::duration<double>(s.hold + 1.0);
 			}
 			if (ended) {
 				page::overlay({ { "kind", "vc_rune_end" }, { "words", json::array() } });
 			}
-			if (lost > 0.0 && s.measure != 1) {
-				damage(lost, "health");
+			if (s.measure != 1) {
+				// 0.15.0: with "armor doesn't help", what armor and blocking took from hits as well
+				const double taken = lost + (s.incoming ? absorbed : 0.0);
+				if (taken > 0.0) {
+					damage(taken, "health");
+				}
 			}
 			if (!active) {
+				return;
+			}
+			if (s.layout == 0) {
+				// the circle turns and follows the camera: sent every tick
+				json ring = ring_points(s);
+				double turn;
+				{
+					std::scoped_lock lock(g_lock);
+					turn = ring_turn(s);
+					g_lastPos.clear();
+				}
+				ring["kind"] = "vc_rune_ring";
+				ring["on"] = ring.contains("pts");
+				ring["turn"] = std::round(turn * 10.0) / 10.0;
+				ring["step"] = 360.0 / s.slots;
+				page::overlay(std::move(ring));
 				return;
 			}
 			auto pos = screen_position(s.height);
@@ -535,6 +658,18 @@ namespace runes
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				const auto s = current();
+				if (auto* player = RE::PlayerCharacter::GetSingleton(); player && a_event->cause && a_event->cause.get() != player) {
+					// 0.15.0: where it came from, clockwise from the player's front
+					const auto   from = a_event->cause->GetPosition() - player->GetPosition();
+					const double world = std::atan2(from.x, from.y);
+					double       a = std::fmod((world - player->GetAngleZ()) * 180.0 / std::numbers::pi, 360.0);
+					if (a < 0.0) {
+						a += 360.0;
+					}
+					std::scoped_lock lock(g_lock);
+					g_hitAngle = a;
+					g_hitAt = Clock::now();
+				}
 				if (s.enabled && s.damage && s.measure != 0) {
 					damage(s.hitDamage, "hit");
 				}
@@ -542,6 +677,63 @@ namespace runes
 			}
 		};
 		HitSink g_hits;
+
+		// ---- 0.15.0: a hit's damage before armor and blocking ----
+		// The game's hit-data builder (AE id 44014) takes a hit's damage in totalDamage and leaves the
+		// final amount there, armor and blocking taken off. What it took off the player's hits counts
+		// as damage to the runes when "Armor doesn't protect the runes" is on.
+		using PopulateHit_t = void (*)(RE::HitData*, std::uint64_t);
+		PopulateHit_t g_populateHit = nullptr;
+
+		void populate_hit(RE::HitData* a_hit, std::uint64_t a_arg)
+		{
+			const float before = a_hit ? a_hit->totalDamage : 0.0f;
+			g_populateHit(a_hit, a_arg);
+			if (!a_hit) {
+				return;
+			}
+			const auto target = a_hit->target.get();
+			if (!target || target.get() != RE::PlayerCharacter::GetSingleton()) {
+				return;
+			}
+			const float taken = before - a_hit->totalDamage;
+			if (taken > 0.0f && std::isfinite(taken)) {
+				std::scoped_lock lock(g_lock);
+				if (g_active && g_set.incoming) {
+					g_absorbed += taken;
+				}
+			}
+		}
+
+		// an entry detour: the first five bytes move to a gateway that jumps back. Another mod's
+		// detour already there (a jmp) is kept: the gateway goes on to it.
+		void install_hit_hook()
+		{
+			const std::uintptr_t target = REL::ID(44014).address();
+			const auto*          code = reinterpret_cast<const std::uint8_t*>(target);
+			constexpr std::array<std::uint8_t, 5> prologue{ 0x48, 0x8B, 0xC4, 0x55, 0x56 };
+			auto&       trampoline = SKSE::GetTrampoline();
+			auto*       gate = static_cast<std::uint8_t*>(trampoline.allocate(5 + 14));
+			std::uint64_t next = 0;
+			if (std::memcmp(code, prologue.data(), 5) == 0) {
+				std::memcpy(gate, prologue.data(), 5);
+				next = target + 5;
+			} else if (code[0] == 0xE9) {
+				std::int32_t rel = 0;
+				std::memcpy(&rel, code + 1, 4);
+				std::memset(gate, 0x90, 5);
+				next = target + 5 + static_cast<std::int64_t>(rel);
+			} else {
+				logs::warn("runes: unexpected code at the hit-data builder; \"armor doesn't protect the runes\" won't work");
+				return;
+			}
+			const std::uint8_t jmp[6] = { 0xFF, 0x25, 0, 0, 0, 0 };  // jmp [rip+0]
+			std::memcpy(gate + 5, jmp, 6);
+			std::memcpy(gate + 11, &next, 8);
+			trampoline.write_branch<5>(target, reinterpret_cast<std::uintptr_t>(&populate_hit));
+			g_populateHit = reinterpret_cast<PopulateHit_t>(gate);
+			logs::info("runes: hit hook installed");
+		}
 
 		// ---- carrying a mishap out ----
 		void notify(const std::string& a_text)
@@ -664,8 +856,14 @@ namespace runes
 				}
 				row(c, "toggle", "enabled", "Show the words as runes", on(s.enabled), {},
 					"Each word you say hangs in the air over you as a rune while you speak, with the words that can still come shown faintly ahead.");
-				row(c, "menu", "script", "Script", std::to_string(s.script), "Plain letters|Dragon claw marks|Mage glyphs|A font of your own",
-					"How each letter is drawn. A font of your own: put custom.ttf (or .otf, .woff, .woff2) in the fonts folder beside overlay.html (Magelight/VoiceCasting/fonts or PrismaUI/views/VoiceCasting/fonts).");
+				row(c, "menu", "script", "Script", std::to_string(s.script), "Plain letters|Dragon claw marks|Mage glyphs|A font of your own|Oblivion script (Daedric)",
+					"How each letter is drawn. A font of your own: put custom.ttf (or .otf, .woff, .woff2) in the fonts folder beside overlay.html (Magelight/VoiceCasting/fonts or PrismaUI/views/VoiceCasting/fonts). Oblivion script: drawn Daedric-style letters, or a Daedric font of your own named daedric.ttf (.otf, .woff, .woff2) in the same folder.");
+				row(c, "menu", "layout", "The runes form", std::to_string(s.layout), "A circle around you|A line over your head",
+					"A circle around you: each word takes its place on a slowly turning ring around you as you say it. A line over your head: the words in a row above you (or at a fixed place in first person).");
+				row(c, "slider", "radius", "Circle: size", num(s.radius), "20,300,5,{0}", "The circle's radius, in game units (you are about 30 across).");
+				row(c, "slider", "ringHeight", "Circle: height", num(s.ringHeight), "0,250,5,{0}", "How far over your feet the circle hangs (your chest is about 90).");
+				row(c, "slider", "spin", "Circle: turning", num(s.spin), "-180,180,5,{0} deg/s", "How fast the circle turns, in degrees a second; negative turns the other way, 0 holds still.");
+				row(c, "slider", "slots", "Circle: runes in a turn", num(s.slots), "3,24,1,{0}", "How many runes fit around the circle before they overlap.");
 				row(c, "toggle", "ghosts", "Show the words still to come", on(s.ghosts), {},
 					"A recitation's next words, and a spell's once only one phrase can still follow what you said, in the faint colour.");
 				row(c, "slider", "hold", "Keep the finished words for", num(s.hold), "0,10,0.5,{1} s");
@@ -686,14 +884,18 @@ namespace runes
 				row(c, "menu", "measure", "Damage is", std::to_string(s.measure), "The health you lose|A fixed amount per hit|Both",
 					"The health you lose: as much as the hit took from you. A fixed amount per hit: every hit the same (Damage per hit). Both: the two added.");
 				row(c, "slider", "hitDamage", "Damage per hit", num(s.hitDamage), "0,100,1,{0}");
+				row(c, "toggle", "incoming", "Armor doesn't protect the runes", on(s.incoming), {},
+					"On: a weapon or arrow hit counts at its full strength, before armor and blocking take their share; your armor still protects you. Spells count as the health they take either way.");
 				row(c, "slider", "multiplier", "Damage multiplier", num(s.multiplier), "0,5,0.05,{2}x");
-				row(c, "slider", "base", "A word's toughness", num(s.base), "1,200,1,{0}", "How much damage a word takes before it breaks, before skill.");
+				row(c, "slider", "base", "A word's toughness", num(s.base), "-100,200,1,{0}",
+					"How much damage a word takes before it breaks, before skill. 0 or less (with skill too): words break as soon as they are said, so voice casting only works once your skill is high enough.");
 				row(c, "slider", "perSkill", "Toughness per skill point", num(s.perSkill), "0,5,0.05,{2}");
-				row(c, "menu", "skill", "Skill", std::to_string(s.skill), "Your best magic school|The five schools' average|None",
+				row(c, "menu", "skill", "Skill", std::to_string(s.skill),
+					"Your best magic school|The five schools' average|None|The five schools added up|Alteration|Conjuration|Destruction|Illusion|Restoration",
 					std::format("Toughness = base + per point x skill. Now: {:.0f}.", toughness(s)));
 				row(c, "menu", "target", "Which word takes it", std::to_string(s.target),
-					"The word being said|The oldest word left|A random word|Split between them|Every word, in full|A shared pool",
-					"The word being said: the newest. Split: shared out evenly. Every word, in full: each takes the whole hit. A shared pool: damage adds up, and each time it reaches a word's toughness, a random word shatters.");
+					"The word being said|The oldest word left|A random word|Split between them|Every word, in full|A shared pool|Where you are hit",
+					"The word being said: the newest. Split: shared out evenly. Every word, in full: each takes the whole hit. A shared pool: damage adds up, and each time it reaches a word's toughness, a random word shatters. Where you are hit: the rune of the circle nearest the side the hit came from (the newest word for hits from nowhere).");
 				row(c, "toggle", "carry", "What breaks a word goes on", on(s.carry), {},
 					"The damage left over after a word breaks hits the next one (the word being said, the oldest or a random word).");
 				row(c, "toggle", "leftovers", "Leftover words may cast another spell", on(s.leftovers), {},
@@ -706,8 +908,15 @@ namespace runes
 					std::scoped_lock lock(g_lock);
 					list = g_mishaps;
 				}
+				std::map<std::string, std::string> descriptions;
+				{
+					std::scoped_lock lock(g_lock);
+					descriptions = g_descriptions;
+				}
 				for (const auto& m : list) {
-					row(c, "slider", "w:" + m.id, m.name, num(weight_of(s, m)), "0,100,1,{0}", m.builtin ? m.help : m.name + " (added by another mod).");
+					const auto d = descriptions.find(m.id);
+					const auto help = d != descriptions.end() && !d->second.empty() ? d->second : !m.help.empty() ? m.help : m.name + " (added by another mod).";
+					row(c, "slider", "w:" + m.id, m.name, num(weight_of(s, m)), "0,100,1,{0}", help);
 				}
 				row(c, "slider", "drain", "Magicka drained", num(s.drain), "0,200,5,{0}% of the cost");
 				row(c, "slider", "backlash", "Backlash", num(s.backlash), "0,200,5,{0}% of the cost");
@@ -728,6 +937,12 @@ namespace runes
 			}
 			if (option == "enabled") s.enabled = flag;
 			else if (option == "script") s.script = static_cast<int>(number);
+			else if (option == "layout") s.layout = static_cast<int>(number);
+			else if (option == "radius") s.radius = number;
+			else if (option == "ringHeight") s.ringHeight = number;
+			else if (option == "spin") s.spin = number;
+			else if (option == "slots") s.slots = static_cast<int>(number);
+			else if (option == "incoming") s.incoming = flag;
 			else if (option == "ghosts") s.ghosts = flag;
 			else if (option == "hold") s.hold = number;
 			else if (option == "color") s.color = static_cast<std::uint32_t>(number);
@@ -770,6 +985,7 @@ namespace runes
 		if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) {
 			events->AddEventSink<RE::TESHitEvent>(&g_hits);
 		}
+		install_hit_hook();
 		start_ticking();
 		logs::info("runes: {}, damage {}", current().enabled ? "on" : "off", current().damage ? "on" : "off");
 	}
@@ -781,7 +997,8 @@ namespace runes
 
 	void guess(const std::string& a_text)
 	{
-		json words;
+		json             words;
+		std::vector<int> brokeNow;
 		{
 			std::scoped_lock lock(g_lock);
 			if (!g_set.enabled) {
@@ -801,10 +1018,13 @@ namespace runes
 				g_active = true;
 				g_words.clear();
 				g_pool = 0.0;
+				g_absorbed = 0.0;
 				g_lastHealth = -1.0f;
+				g_phraseStart = now;
 			}
 			g_lastGuess = now;
 			const double tough = toughness(g_set);
+			const bool   brittle = g_set.damage && tough <= 0.0;  // 0.15.0: too weak to hold: they break as said
 			bool         same = said.size() == g_words.size();
 			for (std::size_t i = 0; i < said.size(); ++i) {
 				if (i < g_words.size()) {
@@ -813,7 +1033,10 @@ namespace runes
 						same = false;
 					}
 				} else {
-					g_words.push_back({ said[i], tough, tough, false });
+					g_words.push_back({ said[i], (std::max)(tough, 0.0), (std::max)(tough, 0.0), brittle });
+					if (brittle) {
+						brokeNow.push_back(static_cast<int>(i));
+					}
 				}
 			}
 			if (g_words.size() > said.size()) {
@@ -824,7 +1047,7 @@ namespace runes
 			}
 			words = words_json();
 		}
-		page::overlay({ { "kind", "vc_rune_words" }, { "words", std::move(words) } });
+		page::overlay({ { "kind", "vc_rune_words" }, { "words", std::move(words) }, { "broke", brokeNow } });
 	}
 
 	Ending finish(const std::string& a_text, bool a_early)
@@ -1066,6 +1289,21 @@ namespace runes
 		g_mishaps.push_back({ id, a_name.empty() ? a_id : a_name, std::clamp(static_cast<double>(a_weight), 0.0, 100.0), a_hook, a_user, false, {} });
 		logs::info("runes: mishap \"{}\" added (weight {:g})", id, a_weight);
 		return {};
+	}
+
+	bool set_mishap_description(const std::string& a_id, const std::string& a_text)
+	{
+		const auto id = incant::lower(a_id);
+		if (id.empty()) {
+			return false;
+		}
+		std::scoped_lock lock(g_lock);
+		if (a_text.empty()) {
+			g_descriptions.erase(id);
+		} else {
+			g_descriptions[id] = a_text;
+		}
+		return true;
 	}
 
 	bool set_mishap_severity(const std::string& a_id, float a_min, float a_max)

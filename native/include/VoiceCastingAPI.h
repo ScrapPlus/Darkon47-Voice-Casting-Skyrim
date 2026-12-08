@@ -266,6 +266,12 @@ namespace VoiceCastingAPI
 		// told a_reason ("" a plain one). Cast() still works. Unblock with a_block false.
 		bool (*BlockCasting)(const char* a_owner, bool a_block, const char* a_reason);
 
+		// ---- added in 0.15.0 (test with VC_API_HAS) ----
+
+		// What the Spell Runes page says of a mishap (its slider's help); "" puts back the default.
+		// Can be set before the mishap is registered.
+		bool (*SetMishapDescription)(const char* a_id, const char* a_text);
+
 		// (functions added by later versions go here, and only here)
 	};
 

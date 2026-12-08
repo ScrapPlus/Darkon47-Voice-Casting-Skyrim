@@ -19,6 +19,10 @@
 #include <unordered_set>
 #include <filesystem>
 #include <map>
+#include <set>
+#include <numbers>
+#include <array>
+#include <cstring>
 #include <vector>
 
 using namespace std::literals;

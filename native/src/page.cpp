@@ -223,7 +223,7 @@ namespace page
 		void send_addon(std::int32_t a_page, const std::string& a_message = {})
 		{
 			const auto titles = api::menu_pages();
-			json       out{ { "kind", "vc_addons" }, { "pages", titles }, { "page", a_page }, { "message", a_message } };
+			json       out{ { "kind", "vc_addons" }, { "pages", titles }, { "owners", api::menu_owners() }, { "page", a_page }, { "message", a_message } };
 			json       rows = json::array();
 			if (a_page >= 0 && a_page < static_cast<std::int32_t>(titles.size())) {
 				for (const auto& o : api::menu_build(a_page)) {

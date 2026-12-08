@@ -19,6 +19,9 @@
                                          and the indices that broke just now
     vc_rune_end      { words }           the phrase is over (words [] when it trailed off)
     vc_rune_pos      { on, x, y }        over the head, as screen fractions; on false: the fixed place
+    vc_rune_ring     { on, pts, c, turn, step }   0.15.0, the circle: pts every 15 degrees clockwise from
+                                         the player's front, each [x, y, size] or 0 (off screen); c its
+                                         middle; rune k sits at turn + k x step degrees
     vc_rune_mishap   { id, name }        a broken cast went wrong
 -->
 <style>
@@ -44,6 +47,15 @@
   .vcr-shard { position: absolute; left: 0; top: 0; pointer-events: none; animation: vcr-fly 0.7s ease-in forwards; }
   .vcr-mishap { margin-top: 8px; text-align: center; font-size: 0.55em; font-style: italic; letter-spacing: 0.05em;
                 text-shadow: 0 0 4px #000, 0 0 2px #000; animation: vcr-in 0.3s ease-out; }
+  /* 0.15.0: the circle. Each word is placed by script (transform), so its animations leave transform alone */
+  #runes.vcr-ringed { left: 0 !important; top: 0 !important; width: 100%; height: 100%; transform: none !important; }
+  .vcr-ring { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  .vcr-ring .vcr-word { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; transition: opacity 0.2s ease; }
+  .vcr-ring .vcr-word.vcr-new { animation: vcr-in-ring 0.35s ease-out; }
+  .vcr-ring .vcr-hit { animation: vcr-hit-ring 0.25s ease-out; }
+  #runes.vcr-ringed .vcr-mishap { position: absolute; transform: translate(-50%, 0); white-space: nowrap; font-size: 16px; }
+  @keyframes vcr-in-ring { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes vcr-hit-ring { 0% { margin-left: 0; } 25% { margin-left: -4px; } 50% { margin-left: 4px; } 75% { margin-left: -2px; } 100% { margin-left: 0; } }
   @keyframes vcr-in { from { opacity: 0; transform: translateY(8px) scale(0.85); } to { opacity: 1; transform: none; } }
   @keyframes vcr-hit { 0% { transform: translateX(0); } 25% { transform: translateX(-3px); } 50% { transform: translateX(3px); } 75% { transform: translateX(-2px); } 100% { transform: none; } }
   @keyframes vcr-fly { to { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(0.6); } }
@@ -93,7 +105,8 @@
   var Runes = (function () {
     var layer = document.getElementById("runes");
     var R = { s: { enabled: false }, words: [], ended: false, pos: { on: false, x: 0.5, y: 0.3 }, at: null,
-              tree: null, mishap: null, shown: false };
+              tree: null, mishap: null, shown: false, ring: null };
+    function ringed() { return (R.s.layout | 0) === 0; }
     var line = null, mishapEl = null, endTimer = null, mishapTimer = null, frame = 0, built = "";
 
     function ghosts() {
@@ -128,10 +141,12 @@
       for (var k = 0; k < 6; k++) {
         var shard = el.cloneNode(true);
         shard.className = "vcr-word vcr-shard";
+        shard.style.transform = "";
         var top = (k % 3) * 34, left = k < 3 ? 0 : 50;
         shard.style.clipPath = "polygon(" + left + "% " + top + "%, " + (left + 50) + "% " + (top + 5) + "%, " + (left + 45) + "% " + (top + 38) + "%, " + (left + 3) + "% " + (top + 33) + "%)";
-        shard.style.left = (rect.left - base.left) / (R.s.scale || 1) + "px";
-        shard.style.top = (rect.top - base.top) / (R.s.scale || 1) + "px";
+        var div = ringed() ? 1 : (R.s.scale || 1);
+        shard.style.left = (rect.left - base.left) / div + "px";
+        shard.style.top = (rect.top - base.top) / div + "px";
         shard.style.setProperty("--dx", ((left ? 1 : -1) * (14 + Math.random() * 30)) + "px");
         shard.style.setProperty("--dy", (10 + Math.random() * 40 - top * 0.3) + "px");
         shard.style.setProperty("--rot", ((Math.random() - 0.5) * 120) + "deg");
@@ -143,8 +158,10 @@
 
     // the line of runes: kept and changed in place, so a word that is hit shakes rather than reappears
     function build(broke) {
-      if (!line) { line = document.createElement("div"); line.className = "vcr-line"; layer.insertBefore(line, layer.firstChild); }
-      var s = R.s, key = (s.script | 0) + "|" + s.color + "|" + s.ghost + "|" + s.broken + "|" + VCRunes.fontState();
+      if (!line) { line = document.createElement("div"); layer.insertBefore(line, layer.firstChild); }
+      line.className = ringed() ? "vcr-ring" : "vcr-line";
+      layer.classList.toggle("vcr-ringed", ringed());
+      var s = R.s, key = (s.script | 0) + "|" + (s.layout | 0) + "|" + s.color + "|" + s.ghost + "|" + s.broken + "|" + VCRunes.fontState();
       if (key !== built) { line.innerHTML = ""; built = key; }
       var kids = line.querySelectorAll(".vcr-word:not(.vcr-ghost)");
       var hit = {};
@@ -184,6 +201,28 @@
       var old = line.querySelectorAll(".vcr-ghost");
       for (var g = 0; g < old.length; g++) line.removeChild(old[g]);
       ghosts().forEach(function (t) { line.appendChild(wordEl(t, s.ghost, "vcr-ghost")); });
+      placeRing();
+    }
+
+    // 0.15.0: every word on its place on the circle (spoken first, then the ones to come)
+    function placeRing() {
+      if (!ringed() || !line || !R.ring || !R.ring.pts) return;
+      var g = R.ring, pts = g.pts, W = window.innerWidth, H = window.innerHeight, scale = R.s.scale || 1;
+      var kids = line.querySelectorAll(".vcr-word");
+      for (var k = 0; k < kids.length; k++) {
+        var el = kids[k], a = ((g.turn + k * g.step) % 360 + 360) % 360, f = a / 15;
+        var i0 = Math.floor(f) % 24, i1 = (i0 + 1) % 24, t = f - Math.floor(f), p = pts[i0], q = pts[i1];
+        if (!p || !q) { el.style.visibility = "hidden"; continue; }
+        var x = p[0] + (q[0] - p[0]) * t, y = p[1] + (q[1] - p[1]) * t, size = p[2] + (q[2] - p[2]) * t;
+        el.style.visibility = "visible";
+        el.style.transform = "translate(" + (x * W) + "px," + (y * H) + "px) translate(-50%,-50%) scale(" + (size * scale) + ")";
+        el.style.zIndex = String(Math.round(size * 100));
+        el.style.filter = size < 1 ? "brightness(" + (0.55 + 0.45 * size) + ")" : "";
+      }
+      if (mishapEl && g.c) {
+        mishapEl.style.left = (g.c[0] * W) + "px";
+        mishapEl.style.top = (g.c[1] * H) + "px";
+      }
     }
 
     function target() {
@@ -194,6 +233,7 @@
     function place() {
       frame = 0;
       if (!R.shown) return;
+      if (ringed()) { placeRing(); return; }
       var t = target();
       if (!R.at) R.at = { x: t.x, y: t.y };
       R.at.x += (t.x - R.at.x) * 0.3;
@@ -213,7 +253,7 @@
         return;
       }
       layer.style.opacity = s.opacity;
-      layer.style.transform = "scale(" + (s.scale || 1) + ")";
+      layer.style.transform = ringed() ? "" : "scale(" + (s.scale || 1) + ")";
       layer.classList.remove("vcr-gone");
       build(broke);
       if (R.mishap) {
@@ -251,7 +291,8 @@
         switch (String(m.kind).toLowerCase()) {
           case "vc_rune_settings":
             R.s = m.s || R.s;
-            if ((R.s.script | 0) === 3) VCRunes.loadFont();
+            if ((R.s.script | 0) === 3) VCRunes.loadFont("custom");
+            if ((R.s.script | 0) === 4) VCRunes.loadFont("daedric");
             built = "";
             break;
           case "vc_rune_words":
@@ -274,6 +315,10 @@
           case "vc_rune_pos":
             R.pos = { on: !!m.on, x: +m.x || 0, y: +m.y || 0 };
             moved();
+            return;
+          case "vc_rune_ring":
+            if (m.on) R.ring = { pts: m.pts || [], c: m.c || null, turn: +m.turn || 0, step: +m.step || 36 };
+            placeRing();
             return;
           case "vc_rune_mishap":
             R.mishap = m.name || m.id || "";
@@ -313,6 +358,7 @@
       case "vc_rune_words":
       case "vc_rune_end":
       case "vc_rune_pos":
+      case "vc_rune_ring":
       case "vc_rune_mishap":
         Runes.message(m);
         return;
