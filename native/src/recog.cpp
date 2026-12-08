@@ -413,6 +413,18 @@ namespace recog
 				return true;
 			}
 
+			// 0.17.0: some phrase goes on past these words (they begin it); or begins with them (or is them)
+			bool leads(const std::string& a_text) const
+			{
+				const auto words = split_words(a_text);
+				return !words.empty() && std::ranges::any_of(entries, [&](const Entry& e) { return e.words.size() > words.size() && starts_with(e.words, words); });
+			}
+			bool begins(const std::string& a_text) const
+			{
+				const auto words = split_words(a_text);
+				return !words.empty() && std::ranges::any_of(entries, [&](const Entry& e) { return e.words.size() >= words.size() && starts_with(e.words, words); });
+			}
+
 			const Entry* exact(const std::string& a_text) const
 			{
 				const auto it = byText.find(a_text);
@@ -696,6 +708,9 @@ namespace recog
 						}
 					};
 					const Entry* fired = nullptr;  // what this phrase already fired as, from a running guess
+					std::string  sitting;          // 0.17.0: a phrase stopped part way, waiting to be finished
+					auto         sitUntil = std::chrono::steady_clock::now();
+					auto sittingNow = [&] { return options.sit_ms > 0 && !sitting.empty() && std::chrono::steady_clock::now() < sitUntil; };
 					std::size_t  hinted = 0;  // modifier words of this phrase already reported as a hint
 					const HANDLE waits[2] = { context->GetNotifyEventHandle(), g_wake };
 					for (;;) {
@@ -714,7 +729,7 @@ namespace recog
 								g_phrasesDirty = false;
 							}
 							if (g_optionsDirty) {
-								if ((g_options.any_incantation != options.any_incantation || g_options.root_consonants != options.root_consonants || g_options.consonants != options.consonants || g_options.vowels != options.vowels || g_options.max_syllables != options.max_syllables || g_options.modifiers != options.modifiers || g_options.modifier_alone != options.modifier_alone ||
+								if ((g_options.any_incantation != options.any_incantation || g_options.root_consonants != options.root_consonants || g_options.consonants != options.consonants || g_options.vowels != options.vowels || g_options.max_syllables != options.max_syllables || g_options.modifiers != options.modifiers || g_options.modifier_alone != options.modifier_alone || (g_options.sit_ms > 0) != (options.sit_ms > 0) ||
 									     g_options.recitations != options.recitations) &&
 									    !reload) {
 									phrases = g_phrases;  // those options are part of the grammar
@@ -872,6 +887,15 @@ namespace recog
 											}
 										}
 									} else if (guess) {
+										// 0.17.0: after a part that sits, the guess is heard joined to it when the two lead somewhere
+										bool join = false;
+										if (sittingNow() && !trialing) {
+											const auto both = sitting + " " + heard.text;
+											if (index.begins(both)) {
+												heard.text = both;
+												join = true;
+											}
+										}
 										// 0.12.0: the words so far, as they grow (the prediction overlay follows them)
 										if (!trialing && g_heard) {
 											Heard sofar;
@@ -910,6 +934,10 @@ namespace recog
 										heard.kind = Kind::kEarly;
 										heard.confidence = 1.0f;
 										fired = entry;
+										if (entry && join) {
+											heard.joined = true;
+											sitting.clear();
+										}
 									} else if (take_recitation(heard.text, options, heard.recitation, heard.chunks)) {
 										// a passage read aloud: no spell, reported for the recitation's progress
 										heard.kind = fired ? Kind::kAfterEarly : Kind::kFinal;
@@ -923,8 +951,35 @@ namespace recog
 										fired = nullptr;
 									} else {
 										heard.modifiers = take_modifiers(heard.text, options);
-										entry = index.exact(heard.text);
-										if (!entry && options.any_incantation && is_incantation(heard.text, options)) {
+										// 0.17.0: a part that sits, finished by this phrase
+										const bool waiting = !fired && sittingNow();
+										if (waiting) {
+											const auto both = sitting + " " + heard.text;
+											entry = index.exact(both);
+											if (!entry && options.any_incantation && is_incantation(both, options) && !index.leads(both)) {
+												entry = index.closest(both, options.fuzzy_margin, options.fuzzy_tolerance);
+												heard.nearest = entry != nullptr;
+											}
+											if (entry || index.leads(both)) {
+												heard.text = both;
+												heard.joined = entry != nullptr;
+											}
+										}
+										if (!entry) {
+											entry = index.exact(heard.text);
+										}
+										// a phrase that only begins one (and is none itself) sits, to be finished
+										if (!entry && !fired && options.sit_ms > 0 && index.leads(heard.text)) {
+											sitting = heard.text;
+											sitUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(options.sit_ms);
+											heard.sat = true;
+										} else if (waiting && !heard.joined) {
+											sitting.clear();
+											heard.dropped_part = true;
+										} else if (heard.joined) {
+											sitting.clear();
+										}
+										if (!entry && !heard.sat && options.any_incantation && is_incantation(heard.text, options)) {
 											entry = index.closest(heard.text, options.fuzzy_margin, options.fuzzy_tolerance);
 											heard.nearest = entry != nullptr;
 										}
@@ -935,7 +990,7 @@ namespace recog
 									if (!capturing) {
 										if (entry) {
 											heard.key = entry->key;
-										} else if (!guess && !heard.modifiers_only) {
+										} else if (!guess && !heard.modifiers_only && !heard.sat) {
 											heard.syllables = is_incantation(heard.text, options);
 										}
 										if (trialing) {
@@ -1134,8 +1189,28 @@ namespace recog
 			if (form.empty() || !seen.emplace(form, true).second) {
 				continue;
 			}
+			// 0.17.0: with sitting, the first and last parts of a phrase of several words too
+			const auto all = split_words(form);
+			std::vector<std::pair<std::size_t, std::size_t>> spans{ { 0, all.size() } };
+			if (a_options.sit_ms > 0) {
+				for (std::size_t k = 1; k < all.size(); ++k) {
+					spans.emplace_back(0, k);
+					spans.emplace_back(k, all.size());
+				}
+			}
+			for (const auto& [from, to] : spans) {
+			if (from != 0 || to != all.size()) {
+				std::string part;
+				for (std::size_t i = from; i < to; ++i) {
+					part += (part.empty() ? "" : " ") + all[i];
+				}
+				if (!seen.emplace(part, true).second) {
+					continue;
+				}
+			}
 			out += "<item>";
-			for (const auto& word : split_words(form)) {
+			for (std::size_t wi = from; wi < to; ++wi) {
+				const auto& word = all[wi];
 				if (p.dragon) {
 					// a word of the dragon language: every way its spelling may be said
 					const auto prons = dragon_prons(word);
@@ -1160,6 +1235,7 @@ namespace recog
 				}
 			}
 			out += "</item>\n";
+			}
 		}
 		// Incantations: a root (school + tier), then 2 or more syllables. Every incantation is heard
 		// this way, none is listed: the grammar is the same small set of syllables whatever the player
@@ -1177,6 +1253,11 @@ namespace recog
 				return list + "</one-of>";
 			};
 			out += std::format("<item>{}<item repeat=\"2-{}\">{}</item></item>\n", choices(a_options.root_consonants), a_options.max_syllables - 1, choices(a_options.consonants));
+			if (a_options.sit_ms > 0) {
+				// 0.17.0: an incantation's start (its root and a syllable or none), and the rest of one
+				out += std::format("<item>{}<item repeat=\"0-1\">{}</item></item>\n", choices(a_options.root_consonants), choices(a_options.consonants));
+				out += std::format("<item repeat=\"1-{}\">{}</item>\n", a_options.max_syllables - 1, choices(a_options.consonants));
+			}
 		}
 		// Decoy: ordinary speech. Without it the engine forces "let me heal you" onto the nearest
 		// incantation; with it, everyday words win and match no key, so nothing casts.

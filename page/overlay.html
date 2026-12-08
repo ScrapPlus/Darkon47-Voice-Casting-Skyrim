@@ -13,21 +13,22 @@
     vc_predict_guess    { text }         the words so far, as they grow
     vc_predict_heard    { text, key }    the phrase ended (key "" when it matched nothing)
     vc_predict_recite   { recs }         0.12.2: recitations [{ id, chunks, heard }], when they change
+    vc_predict_sit      { text, secs }   0.17.0: a phrase stopped part way and waits secs to be finished
     vc_predict_reveal   { secs }         0.16.0: the opener was said: show the start for secs (or until
                                          the next phrase is over), whatever "Show it" says
   0.13.0, spell runes (runes.cpp; drawn by runes.js):
     vc_rune_settings { s }               the settings (Runes.json)
-    vc_rune_words    { words, broke }    the phrase so far: [{ t, h (0..1 of its rune left), b (broken) }],
-                                         and the indices that broke just now
-    vc_rune_end      { words }           the phrase is over (words [] when it trailed off)
+    vc_rune_words    { words, broke }    the phrase so far: [{ t, h (0..1 of its rune left), b (broken),
+                                         k (0.17.0: kept, first) }], and the indices that broke just now
+    vc_rune_end      { words, kept }     the phrase is over (words [] when it trailed off); kept: words is
+                                         only the kept runes, the phrase's are gone at once (0.17.0)
     vc_rune_pos      { on, x, y }        over the head, as screen fractions; on false: the fixed place
     vc_rune_ring     { on, pts, c, turn, step }   0.15.0, the circle: pts every 15 degrees clockwise from
                                          the player's front, each [x, y, size] or 0 (off screen); c its
                                          middle; rune k sits at turn + k x step degrees
     vc_rune_mishap   { id, name }        a broken cast went wrong
-    vc_rune_held     { text, secs }      0.16.0: modifier words said by themselves, held for the next cast
-                                         for secs ("" text: used up). With "keep", they and the lines of
-                                         recitations read stay on the circle until they are used
+    vc_rune_kept     { words, broke }    0.17.0: the kept runes changed (lines of recitations read, modifier
+                                         words held, a phrase that sits part way): all of them, as above
 -->
 <style>
   html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; pointer-events: none; }
@@ -116,39 +117,18 @@
   var Runes = (function () {
     var layer = document.getElementById("runes");
     var R = { s: { enabled: false }, words: [], ended: false, pos: { on: false, x: 0.5, y: 0.3 }, at: null,
-              tree: null, mishap: null, shown: false, ring: null, mods: [], modsUntil: 0 };
-    var heldKey = "", heldTimer = null;
-
-    function split(t) { return String(t || "").toLowerCase().replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean); }
-
-    // 0.16.0: the words kept up until a cast uses them: the lines of each recitation read so far,
-    // then modifier words held for the next cast
-    function held() {
-      if (R.s.keep === false) return [];
-      var out = [];
-      (S.recs || []).forEach(function (rec) {
-        (rec.heard || []).slice().sort(function (a, b) { return a - b; }).forEach(function (c) {
-          out = out.concat(split((rec.chunks || [])[c]));
-        });
-      });
-      if (Date.now() < R.modsUntil) out = out.concat(R.mods);
-      return out;
-    }
-
-    // the phrase just ended was taken up (a recitation line, held modifier words): its runes go, the
-    // held ones show them
-    function absorbed() {
-      if (R.ended && R.words.length) {
-        R.words = []; clearTimeout(endTimer);
-        if (line) { var old = line.querySelectorAll(".vcr-word:not(.vcr-held)"); for (var i = 0; i < old.length; i++) line.removeChild(old[i]); }
-      }
-    }
+              tree: null, mishap: null, shown: false, ring: null };
+    // 0.17.0: the kept runes (k: lines read, modifier words held, a phrase sitting) come first in
+    // R.words, from the game, with their wounds; the phrase's follow
+    function mine() { return R.words.filter(function (w) { return !w.k; }); }
+    function kept() { return R.words.filter(function (w) { return w.k; }); }
     function ringed() { return (R.s.layout | 0) === 0; }
     var line = null, mishapEl = null, endTimer = null, mishapTimer = null, frame = 0, built = "";
 
     function ghosts() {
-      if (!R.s.ghosts || R.ended || !R.words.length) return [];
-      var text = R.words.map(function (w) { return w.t; }).join(" ");
+      var said = mine();
+      if (!R.s.ghosts || R.ended || !said.length) return [];
+      var text = said.map(function (w) { return w.t; }).join(" ");
       // a recitation being read: the rest of its line
       var r = S.reading || VCPredict.reading(S.recs, text);
       if (r && r.rec._words) return (r.rec._words[r.chunk] || []).slice(r.said);
@@ -200,26 +180,16 @@
       layer.classList.toggle("vcr-ringed", ringed());
       var s = R.s, key = (s.script | 0) + "|" + (s.layout | 0) + "|" + s.color + "|" + s.ghost + "|" + s.broken + "|" + VCRunes.fontState();
       if (key !== built) { line.innerHTML = ""; built = key; }
-      // 0.16.0: the held words first
-      var keep = held(), key2 = keep.join(" ");
-      if (key2 !== heldKey || !line.querySelector(".vcr-held") !== !keep.length) {
-        heldKey = key2;
-        var gone = line.querySelectorAll(".vcr-held");
-        for (var g0 = 0; g0 < gone.length; g0++) line.removeChild(gone[g0]);
-        var firstOther = line.firstChild;
-        keep.forEach(function (t) {
-          var h = wordEl(t, s.color, "vcr-held");
-          line.insertBefore(h, firstOther);
-        });
-      }
-      var kids = line.querySelectorAll(".vcr-word:not(.vcr-ghost):not(.vcr-held)");
+      var kids = line.querySelectorAll(".vcr-word:not(.vcr-ghost)");
       var hit = {};
       (broke || []).forEach(function (i) { hit[i] = true; });
       R.words.forEach(function (w, i) {
         var el = kids[i];
-        if (!el || el.getAttribute("data-t") !== w.t) {
-          var fresh = wordEl(w.t, s.color, el ? "" : "vcr-new");
+        var kk = w.k ? "1" : "";
+        if (!el || el.getAttribute("data-t") !== w.t || (el.getAttribute("data-k") || "") !== kk) {
+          var fresh = wordEl(w.t, w.b ? s.broken : s.color, (el ? "" : "vcr-new") + (w.k ? " vcr-held" : ""));
           fresh.setAttribute("data-t", w.t);
+          fresh.setAttribute("data-k", kk);
           fresh.setAttribute("data-h", "1");
           if (el) line.replaceChild(fresh, el); else line.insertBefore(fresh, line.querySelector(".vcr-ghost"));
           el = fresh;
@@ -298,7 +268,7 @@
 
     function draw(broke) {
       var s = R.s;
-      var want = !!s.enabled && !S.paused && (R.words.length > 0 || !!R.mishap || held().length > 0);
+      var want = !!s.enabled && !S.paused && (R.words.length > 0 || !!R.mishap);
       if (!want) {
         if (R.shown) { layer.style.display = "none"; R.shown = false; R.at = null; }
         return;
@@ -319,8 +289,7 @@
     }
 
     function clear() {
-      R.words = []; R.ended = false; R.mishap = null;
-      if (line) { var old = line.querySelectorAll(".vcr-word:not(.vcr-held)"); for (var i = 0; i < old.length; i++) line.removeChild(old[i]); }
+      R.words = kept(); R.ended = false; R.mishap = null;  // the kept runes stay
       draw();
     }
 
@@ -328,7 +297,7 @@
       clearTimeout(endTimer);
       endTimer = setTimeout(function () {
         if (R.mishap) return;
-        if (held().length && line) {
+        if (kept().length && line) {
           // 0.16.0: the kept words stay; only the phrase's fade
           var mine = line.querySelectorAll(".vcr-word:not(.vcr-held)");
           for (var i = 0; i < mine.length; i++) mine[i].classList.add("vcr-fading");
@@ -343,7 +312,6 @@
 
     return {
       vocab: function () { R.tree = VCPredict.build(S.items, {}); if (R.shown) draw(); },
-      recs: function () { if (held().join(" ") !== heldKey) { absorbed(); draw(); } },
       draw: function () { draw(); },
       message: function (m) {
         switch (String(m.kind).toLowerCase()) {
@@ -354,16 +322,21 @@
             built = "";
             break;
           case "vc_rune_words":
-            if (R.ended) {
-              R.ended = false; R.words = []; R.mishap = null;
-              if (line) { var old = line.querySelectorAll(".vcr-word:not(.vcr-held)"); for (var i = 0; i < old.length; i++) line.removeChild(old[i]); }
-            }
+            if (R.ended) { R.ended = false; R.mishap = null; }
             clearTimeout(endTimer);
             R.words = m.words || [];
             draw(m.broke);
             return;
           case "vc_rune_end":
             R.ended = true;
+            if (m.kept) {
+              // 0.17.0: the phrase's runes are taken up (a phrase that sits) or nothing was settled
+              clearTimeout(endTimer);
+              R.words = m.words || [];
+              draw();
+              if (!R.words.length) fadeOut(0);
+              return;
+            }
             if (m.words && m.words.length) {
               R.words = m.words;
               draw();
@@ -381,18 +354,13 @@
             if (m.on) R.ring = { pts: m.pts || [], c: m.c || null, turn: +m.turn || 0, step: +m.step || 36 };
             placeRing();
             return;
-          case "vc_rune_held":
-            clearTimeout(heldTimer);
-            if (m.text) {
-              if (Date.now() >= R.modsUntil) R.mods = [];
-              R.mods = R.mods.concat(split(m.text));
-              R.modsUntil = Date.now() + (+m.secs || 0) * 1000;
-              heldTimer = setTimeout(function () { draw(); }, (+m.secs || 0) * 1000 + 50);
-              absorbed();
-            } else {
-              R.mods = []; R.modsUntil = 0;
-            }
-            break;
+          case "vc_rune_kept":
+            // 0.17.0: the kept runes changed; a phrase being said keeps its runes after them, a
+            // finished one's go (taken up: a line read, modifier words held)
+            R.words = (m.words || []).concat(R.ended ? [] : mine());
+            if (R.ended) clearTimeout(endTimer);
+            draw(m.broke);
+            return;
           case "vc_rune_mishap":
             R.mishap = m.name || m.id || "";
             clearTimeout(mishapTimer);
@@ -422,7 +390,6 @@
         S.recs = m.recs || [];
         if (!S.recs.length) follow.reset();
         S.reading = s_recite() ? follow.update(S.recs, "", true) : null;  // the phrase is over; fresh progress
-        Runes.recs();
         break;
       case "vc_predict_state":
         S.listening = !!m.listening;
@@ -435,7 +402,7 @@
       case "vc_rune_end":
       case "vc_rune_pos":
       case "vc_rune_ring":
-      case "vc_rune_held":
+      case "vc_rune_kept":
       case "vc_rune_mishap":
         Runes.message(m);
         return;
@@ -446,6 +413,13 @@
         // a phrase that trails off with no result: back to the start after a while
         clearTimeout(idleTimer);
         idleTimer = setTimeout(idle, 3500);
+        break;
+      case "vc_predict_sit":
+        // 0.17.0: a phrase stopped part way: shown as said so far while it waits
+        clearTimeout(holdTimer); clearTimeout(idleTimer);
+        S.text = m.text || ""; S.done = false; S.key = "";
+        S.reading = s_recite() ? follow.update(S.recs, S.text, false) : null;
+        idleTimer = setTimeout(idle, Math.max(1, +m.secs || 6) * 1000);
         break;
       case "vc_predict_reveal":
         // 0.16.0: the opener: the start of everything, for a while

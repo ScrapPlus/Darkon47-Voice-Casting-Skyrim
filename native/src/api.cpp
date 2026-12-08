@@ -1087,6 +1087,13 @@ namespace api
 		return true;
 	}
 
+	bool unread_chunk(const std::string& a_id, int a_chunk)
+	{
+		std::scoped_lock lock(g_lock);
+		const auto       it = g_recitations.find(incant::lower(a_id));
+		return it != g_recitations.end() && it->second.heard.erase(a_chunk) > 0;
+	}
+
 	float recitation_progress(const std::string& a_id)
 	{
 		std::scoped_lock lock(g_lock);

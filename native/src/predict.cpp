@@ -437,10 +437,10 @@ namespace predict
 
 	void recitations()
 	{
-		json recs = json::array();
-		bool read = false;
+		json                          recs = json::array();
+		std::vector<runes::ReadLines> read;
 		for (auto& r : api::recitation_views()) {
-			read = read || !r.heard.empty();
+			read.push_back({ r.id, r.chunks, r.heard });
 			recs.push_back({ { "id", r.id }, { "chunks", std::move(r.chunks) }, { "heard", std::move(r.heard) } });
 		}
 		{
@@ -544,5 +544,17 @@ namespace predict
 		}
 		logs::info("predict: the opener was said");
 		page::overlay({ { "kind", "vc_predict_reveal" }, { "secs", secs } });
+	}
+
+	void sit(const std::string& a_text, float a_seconds)
+	{
+		{
+			std::scoped_lock lock(g_lock);
+			if (!g_set.enabled) {
+				return;
+			}
+			g_lastGuess.clear();
+		}
+		page::overlay({ { "kind", "vc_predict_sit" }, { "text", a_text }, { "secs", a_seconds } });
 	}
 }

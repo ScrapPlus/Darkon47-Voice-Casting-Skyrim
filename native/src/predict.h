@@ -39,6 +39,9 @@ namespace predict
 	inline constexpr const char* kOpenerId = "vc_opener";
 	void reveal();
 
+	// 0.17.0: a phrase stopped part way, waiting a_seconds to be finished: shown as said so far
+	void sit(const std::string& a_text, float a_seconds);
+
 	// the settings and the tree's phrases as one message (the web page's placing mode)
 	nlohmann::json placing_message();
 

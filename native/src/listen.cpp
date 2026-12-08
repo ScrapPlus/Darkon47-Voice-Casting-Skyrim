@@ -661,6 +661,10 @@ namespace hearing
 				had = !g_pending.ids.empty();
 				if (had && Clock::now() <= g_pending.until) {
 					for (const auto& id : g_pending.ids) {
+						if (runes::modifier_broken(id)) {
+							logs::info("cast: the held modifier {} broke; not applied", id);
+							continue;  // 0.17.0: its rune broke while it was held
+						}
 						out += (out.empty() ? "" : ",") + id;
 					}
 				}
@@ -1323,6 +1327,17 @@ namespace hearing
 				runes::guess(a_heard.text);
 				return;
 			}
+			if (a_heard.sat) {
+				// 0.17.0: a phrase stopped part way: it waits, runes and all, for the next to finish it
+				const float secs = runes::sit_seconds();
+				logs::info("recogniser: \"{}\" sits, for up to {:.0f} s", a_heard.text, secs);
+				predict::sit(a_heard.text, secs);
+				runes::hold_part(secs);
+				return;
+			}
+			if (a_heard.dropped_part || a_heard.joined) {
+				runes::drop_part();  // something else was said (or it was finished without its runes taken up)
+			}
 			if (a_heard.kind != recog::Kind::kAfterEarly && a_heard.kind != recog::Kind::kCapture && a_heard.recitation.empty()) {
 				// the phrase is over (cast, or matched nothing): the overlay shows where it ended
 				predict::heard(a_heard.text, a_heard.key);
@@ -1359,7 +1374,7 @@ namespace hearing
 							}
 							g_pending.until = Clock::now() + std::chrono::milliseconds(static_cast<int>(hold * 1000.0f));
 						}
-						runes::hold_modifiers(a_heard.text, hold);  // 0.16.0: their runes stay up until the cast
+						runes::hold_modifiers(ids, hold);  // 0.16.0: their runes stay up until the cast
 						SKSE::GetTaskInterface()->AddTask([mods, text = a_heard.text] { modifiers_heard(mods, text, true); });
 					}
 				}
@@ -2228,6 +2243,7 @@ namespace hearing
 		}
 		options.wait_for_end = api::reading_now() || api::wait_requested();
 		options.modifier_alone = api::modifier_hold() > 0.0f;
+		options.sit_ms = static_cast<int>(runes::sit_seconds() * 1000.0f);  // 0.17.0
 		g_waiting = options.wait_for_end;
 		recog::set_options(options);
 	}

@@ -41,12 +41,36 @@ namespace runes
 	// "Leftover words may cast another spell"
 	bool leftovers_cast();
 
-	// 0.16.0, words kept up until they are used: modifier words said by themselves, held for the next
-	// cast for a_seconds (the overlay adds them to the circle), and used up or dropped ("" text);
-	// and whether any recitation has lines read (predict::recitations, when they change). Any thread.
-	void hold_modifiers(const std::string& a_text, float a_seconds);
+	// 0.16.0, words kept up until they are used. 0.17.0: they are runes like the others, hurt by what
+	// hurts the words being said, and a kept rune that breaks loses what it holds. Any thread.
+	//
+	// Modifier words said by themselves, held for the next cast for a_seconds: their runes stay (with
+	// the wounds they took as they were said), and used up at the cast. A held modifier whose rune
+	// broke is not applied (listen's with_pending asks modifier_broken).
+	void hold_modifiers(const std::vector<std::string>& a_ids, float a_seconds);
 	void modifiers_used();
-	void recitations_held(bool a_any);
+	bool modifier_broken(const std::string& a_id);
+
+	// The lines of recitations read so far (predict::recitations, when they change): each line's
+	// runes stay until the recitation is spent or reset. One that breaks is no longer read
+	// (api::unread_chunk).
+	struct ReadLines
+	{
+		std::string              id;
+		std::vector<std::string> chunks;
+		std::vector<int>         heard;
+	};
+	void recitations_held(const std::vector<ReadLines>& a_recs);
+
+	// 0.17.0: a phrase stopped part way ("psyche", of "psyche blast" and "psyche hammer") sits for
+	// a_seconds: its runes stay, wounds and all, and the next phrase that finishes it takes them up
+	// again (the recogniser puts the two together; see recog's Options::sit). drop_part: it lapsed
+	// or something else was said.
+	void hold_part(float a_seconds);
+	void drop_part();
+
+	// "Let a phrase sit": seconds a part may wait (0: off); listen hands it to the recogniser
+	float sit_seconds();
 
 	// tongue-tied (a mishap): voice casting is silent for a while. Any thread.
 	bool tongue_tied();

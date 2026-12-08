@@ -1,11 +1,13 @@
 #include "runes.h"
 
 #include "api.h"
+#include "listen.h"
 #include "page.h"
 
 #include <cmath>
 #include <cstdlib>
 #include <random>
+#include <set>
 
 namespace runes
 {
@@ -60,6 +62,8 @@ namespace runes
 			int           slots = 10;         // runes a full turn holds
 			bool          ghosts = true;
 			bool          keep = true;        // 0.16.0: words read or held for a cast stay up until it is cast
+			bool          sit = true;         // 0.17.0: a phrase may stop part way and be finished by the next
+			double        sitFor = 6.0;       // seconds it waits
 			std::uint32_t color = 0xE8F4FF;   // spoken words
 			std::uint32_t ghost = 0x9AA3AD;   // words still to come
 			std::uint32_t broken = 0xFF5A3C;  // a breaking rune
@@ -118,8 +122,26 @@ namespace runes
 		double            g_hitAngle = 0.0;   // 0.15.0: where the last hit came from, degrees clockwise from your front
 		Clock::time_point g_hitAt{};
 		Clock::time_point g_phraseStart{};    // the circle turns from here
-		Clock::time_point g_heldModsUntil{};   // 0.16.0: modifier words held for the next cast, until then
-		std::atomic<bool> g_recsHeld{ false };  // 0.16.0: a recitation has lines read
+		// 0.16.0/0.17.0: runes kept up until they are used, before the phrase's on the circle
+		enum class KeptKind
+		{
+			kLine,      // a recitation's line read
+			kModifier,  // modifier words held for the next cast
+			kPart,      // a phrase stopped part way, waiting to be finished
+		};
+		struct Kept
+		{
+			KeptKind          kind;
+			std::string       id;  // the recitation's or the modifier's
+			int               chunk = -1;
+			std::vector<Word> words;
+			Clock::time_point until = (Clock::time_point::max)();
+			bool              dead = false;  // broke: shown broken a moment, then gone
+			Clock::time_point deadAt{};
+		};
+		std::vector<Kept>     g_kept;
+		std::vector<Word>     g_lastEnded;   // the last phrase's runes, wounds and all (a line or modifiers kept from it)
+		std::set<std::string> g_brokenMods;  // held modifiers whose runes broke
 		api::Context        g_lastMishap;                          // 0.14.0: the last "mishap" event's values
 
 		// 0.14.0: how bad a failed cast is, 0 to 2: how much magicka went in, how hard the spell
@@ -156,7 +178,7 @@ namespace runes
 				weights[id] = w;
 			}
 			return { { "version", kSettingsVersion }, { "enabled", s.enabled }, { "script", s.script }, { "layout", s.layout }, { "radius", s.radius },
-				{ "ringHeight", s.ringHeight }, { "spin", s.spin }, { "slots", s.slots }, { "incoming", s.incoming }, { "ghosts", s.ghosts }, { "keep", s.keep }, { "color", hex(s.color) }, { "ghost", hex(s.ghost) }, { "broken", hex(s.broken) },
+				{ "ringHeight", s.ringHeight }, { "spin", s.spin }, { "slots", s.slots }, { "incoming", s.incoming }, { "ghosts", s.ghosts }, { "keep", s.keep }, { "sit", s.sit }, { "sitFor", s.sitFor }, { "color", hex(s.color) }, { "ghost", hex(s.ghost) }, { "broken", hex(s.broken) },
 				{ "scale", s.scale }, { "opacity", s.opacity }, { "height", s.height }, { "fx", s.fx }, { "fy", s.fy }, { "hold", s.hold }, { "damage", s.damage },
 				{ "measure", s.measure }, { "hitDamage", s.hitDamage }, { "multiplier", s.multiplier }, { "base", s.base }, { "perSkill", s.perSkill }, { "skill", s.skill },
 				{ "target", s.target }, { "carry", s.carry }, { "leftovers", s.leftovers }, { "weights", weights }, { "drain", s.drain }, { "backlash", s.backlash },
@@ -171,6 +193,7 @@ namespace runes
 			s.ringHeight = std::clamp(s.ringHeight, 0.0, 250.0);
 			s.spin = std::clamp(s.spin, -180.0, 180.0);
 			s.slots = std::clamp(s.slots, 3, 24);
+			s.sitFor = std::clamp(s.sitFor, 1.0, 60.0);
 			s.scale = std::clamp(s.scale, 0.4, 3.0);
 			s.opacity = std::clamp(s.opacity, 0.2, 1.0);
 			s.height = std::clamp(s.height, -40.0, 120.0);
@@ -211,6 +234,8 @@ namespace runes
 				s.incoming = j.value("incoming", s.incoming);
 				s.ghosts = j.value("ghosts", s.ghosts);
 				s.keep = j.value("keep", s.keep);
+				s.sit = j.value("sit", s.sit);
+				s.sitFor = j.value("sitFor", s.sitFor);
 				s.color = parse_color(j.value("color", json{}), s.color);
 				s.ghost = parse_color(j.value("ghost", json{}), s.ghost);
 				s.broken = parse_color(j.value("broken", json{}), s.broken);
@@ -292,14 +317,74 @@ namespace runes
 			page::overlay({ { "kind", "vc_rune_settings" }, { "s", std::move(s) } });
 		}
 
-		// under g_lock
-		json words_json()
+		// under g_lock: the kept runes (k), then the phrase's when a_phrase
+		json word_json(const Word& w, bool a_kept)
+		{
+			json j{ { "t", w.text }, { "h", w.max > 0.0 ? std::clamp(w.hp / w.max, 0.0, 1.0) : 1.0 }, { "b", w.broken } };
+			if (a_kept) {
+				j["k"] = 1;
+			}
+			return j;
+		}
+		json words_json(bool a_phrase = true)
 		{
 			json words = json::array();
-			for (const auto& w : g_words) {
-				words.push_back({ { "t", w.text }, { "h", w.max > 0.0 ? std::clamp(w.hp / w.max, 0.0, 1.0) : 1.0 }, { "b", w.broken } });
+			for (const auto& k : g_kept) {
+				for (const auto& w : k.words) {
+					words.push_back(word_json(w, true));
+				}
+			}
+			if (a_phrase) {
+				for (const auto& w : g_words) {
+					words.push_back(word_json(w, false));
+				}
 			}
 			return words;
+		}
+		// every rune that can be hurt, in the overlay's order
+		std::vector<Word*> all_words()
+		{
+			std::vector<Word*> out;
+			for (auto& k : g_kept) {
+				for (auto& w : k.words) {
+					out.push_back(&w);
+				}
+			}
+			if (g_active) {
+				for (auto& w : g_words) {
+					out.push_back(&w);
+				}
+			}
+			return out;
+		}
+		bool anything_up() { return g_active || !g_kept.empty(); }
+
+		// a kept group's words, taking the wounds of the last phrase's runes where the words match
+		std::vector<Word> kept_words(const std::vector<std::string>& a_texts, double a_tough)
+		{
+			std::vector<Word> out;
+			std::size_t       from = 0;
+			for (const auto& t : a_texts) {
+				Word w{ t, (std::max)(a_tough, 0.0), (std::max)(a_tough, 0.0), false };
+				for (std::size_t i = from; i < g_lastEnded.size(); ++i) {
+					if (g_lastEnded[i].text == t) {
+						w = g_lastEnded[i];
+						from = i + 1;
+						break;
+					}
+				}
+				out.push_back(std::move(w));
+			}
+			return out;
+		}
+		void send_kept()
+		{
+			json words;
+			{
+				std::scoped_lock lock(g_lock);
+				words = words_json(false);
+			}
+			page::overlay({ { "kind", "vc_rune_kept" }, { "words", std::move(words) } });
 		}
 
 		void changed(const Settings& a_new)
@@ -310,6 +395,7 @@ namespace runes
 			}
 			write_file(a_new);
 			page::runes_wanted(a_new.enabled);
+			hearing::refresh_options();  // 0.17.0: "Let a phrase sit" is the recogniser's
 			send_settings();
 		}
 
@@ -353,12 +439,14 @@ namespace runes
 		bool hurt(double a_amount, std::vector<int>& a_broke)
 		{
 			const auto& s = g_set;
-			if (!g_active || !s.enabled || !s.damage || a_amount <= 0.0) {
+			if (!anything_up() || !s.enabled || !s.damage || a_amount <= 0.0) {
 				return false;
 			}
+			// 0.17.0: the kept runes too, first on the circle
+			auto             all = all_words();
 			std::vector<int> alive;
-			for (int i = 0; i < static_cast<int>(g_words.size()); ++i) {
-				if (!g_words[i].broken) {
+			for (int i = 0; i < static_cast<int>(all.size()); ++i) {
+				if (!all[i]->broken) {
 					alive.push_back(i);
 				}
 			}
@@ -366,7 +454,7 @@ namespace runes
 				return false;
 			}
 			auto hit = [&](int a_index, double a_dmg) {
-				auto& w = g_words[a_index];
+				auto& w = *all[a_index];
 				w.hp -= a_dmg;
 				if (w.hp <= 0.0 && !w.broken) {
 					w.broken = true;
@@ -385,7 +473,8 @@ namespace runes
 				}
 				if (s.target == 6 && Clock::now() - g_hitAt < 800ms) {
 					// 0.15.0: the rune nearest where the hit came from
-					const double turn = ring_turn(s), step = 360.0 / s.slots;
+					const double turn = ring_turn(s), step0 = 360.0 / s.slots;
+					const double step = all.size() * step0 > 360.0 ? 360.0 / all.size() : step0;  // as the overlay closes them up
 					int          best = alive.back();
 					double       gap = 1e9;
 					for (const int i : alive) {
@@ -421,14 +510,14 @@ namespace runes
 					g_pool -= need;
 					const auto at = std::uniform_int_distribution<std::size_t>(0, alive.size() - 1)(g_random);
 					const int  i = alive[at];
-					g_words[i].hp = 0.0;
-					g_words[i].broken = true;
+					all[i]->hp = 0.0;
+					all[i]->broken = true;
 					a_broke.push_back(i);
 					alive.erase(alive.begin() + static_cast<std::ptrdiff_t>(at));
 				}
 				for (const int i : alive) {
 					// the pool shows on every rune
-					g_words[i].hp = (std::max)(0.0, g_words[i].max - g_pool);
+					all[i]->hp = (std::max)(0.0, all[i]->max - g_pool);
 				}
 				break;
 			default:  // one word (newest, oldest or random), the rest carrying on when asked
@@ -437,9 +526,9 @@ namespace runes
 					if (i < 0) {
 						break;
 					}
-					const double had = g_words[i].hp;
+					const double had = all[i]->hp;
 					hit(i, amount);
-					if (!s.carry || !g_words[i].broken) {
+					if (!s.carry || !all[i]->broken) {
 						break;
 					}
 					amount -= (std::max)(had, 0.0);
@@ -452,20 +541,42 @@ namespace runes
 
 		void damage(double a_amount, const char* a_why)
 		{
-			std::vector<int> broke;
-			json             words;
+			std::vector<int>                         broke;
+			json                                     words;
+			std::vector<std::pair<std::string, int>> unread;
+			bool                                     phrase;
 			{
 				std::scoped_lock lock(g_lock);
-				if (!g_active || !g_set.enabled || !g_set.damage) {
+				if (!anything_up() || !g_set.enabled || !g_set.damage) {
 					return;
 				}
 				hurt(a_amount * g_set.multiplier, broke);
-				words = words_json();
+				// 0.17.0: a kept rune that broke loses what it holds (a part waiting keeps its broken
+				// word: the phrase it finishes is broken)
+				for (auto& k : g_kept) {
+					if (k.dead || k.kind == KeptKind::kPart || std::ranges::none_of(k.words, [](const Word& w) { return w.broken; })) {
+						continue;
+					}
+					k.dead = true;
+					k.deadAt = Clock::now();
+					if (k.kind == KeptKind::kLine) {
+						unread.emplace_back(k.id, k.chunk);
+					} else {
+						g_brokenMods.insert(k.id);
+						logs::info("runes: the held modifier {} broke", k.id);
+					}
+				}
+				phrase = g_active;
+				words = words_json(phrase);
 			}
 			for (const int i : broke) {
 				logs::info("runes: word {} broke ({}, {:.1f} damage)", i + 1, a_why, a_amount);
 			}
-			page::overlay({ { "kind", "vc_rune_words" }, { "words", std::move(words) }, { "broke", broke } });
+			for (const auto& [id, chunk] : unread) {
+				logs::info("runes: line {} of {} broke; it is no longer read", chunk + 1, id);
+				api::unread_chunk(id, chunk);
+			}
+			page::overlay({ { "kind", phrase ? "vc_rune_words" : "vc_rune_kept" }, { "words", std::move(words) }, { "broke", broke } });
 		}
 
 		// ---- the game side (main thread) ----
@@ -570,10 +681,14 @@ namespace runes
 			}
 			const auto now = Clock::now();
 			const float health = player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
-			bool        active, ended = false;
+			bool        active, ended = false, keptChanged = false;
 			double      lost = 0.0, absorbed = 0.0;
 			{
 				std::scoped_lock lock(g_lock);
+				// 0.17.0: kept runes that lapsed or broke a moment ago go
+				const auto before = g_kept.size();
+				std::erase_if(g_kept, [&](const Kept& k) { return now >= k.until || (k.dead && now - k.deadAt > 1s) || !s.keep && k.kind != KeptKind::kPart; });
+				keptChanged = g_kept.size() != before;
 				g_skill = player_skill(s.skill);
 				if (g_active && now - g_lastGuess > kPhraseQuiet) {
 					// trailed off: nothing was settled
@@ -585,16 +700,22 @@ namespace runes
 				if (g_waitAfter && now - g_lastGuess > kPhraseQuiet) {
 					g_waitAfter = false;
 				}
-				if (g_active && g_lastHealth >= 0.0f && health < g_lastHealth) {
+				if (anything_up() && g_lastHealth >= 0.0f && health < g_lastHealth) {
 					lost = g_lastHealth - health;
 				}
 				absorbed = std::exchange(g_absorbed, 0.0);
-				g_lastHealth = g_active ? health : -1.0f;
-				active = g_active || now - g_endedAt < std::chrono::duration<double>(s.hold + 1.0) ||
-				         (s.keep && (g_recsHeld || now < g_heldModsUntil));  // 0.16.0: words kept up
+				g_lastHealth = anything_up() ? health : -1.0f;
+				active = anything_up() || now - g_endedAt < std::chrono::duration<double>(s.hold + 1.0);  // 0.16.0: kept runes too
 			}
 			if (ended) {
-				page::overlay({ { "kind", "vc_rune_end" }, { "words", json::array() } });
+				json words;
+				{
+					std::scoped_lock lock(g_lock);
+					words = words_json(false);
+				}
+				page::overlay({ { "kind", "vc_rune_end" }, { "words", std::move(words) }, { "kept", true } });
+			} else if (keptChanged) {
+				send_kept();
 			}
 			if (s.measure != 1) {
 				// 0.15.0: with "armor doesn't help", what armor and blocking took from hits as well
@@ -704,7 +825,7 @@ namespace runes
 			const float taken = before - a_hit->totalDamage;
 			if (taken > 0.0f && std::isfinite(taken)) {
 				std::scoped_lock lock(g_lock);
-				if (g_active && g_set.incoming) {
+				if (anything_up() && g_set.incoming) {
 					g_absorbed += taken;
 				}
 			}
@@ -873,7 +994,10 @@ namespace runes
 					"A recitation's next words, and a spell's once only one phrase can still follow what you said, in the faint colour.");
 				row(c, "slider", "hold", "Keep the finished words for", num(s.hold), "0,10,0.5,{1} s");
 				row(c, "toggle", "keep", "Keep words up until they are used", on(s.keep), {},
-					"The lines of a recitation you have read, and Metamagic words said on their own, stay up as runes (before the words you say next) until the spell that uses them is cast, or they lapse.");
+					"The lines of a recitation you have read, and Metamagic words said on their own, stay up as runes (before the words you say next) until the spell that uses them is cast, or they lapse. They are hurt like the words you are saying: a line whose rune breaks is no longer read, and a Metamagic word whose rune breaks is lost.");
+				row(c, "toggle", "sit", "Let a phrase sit part way", on(s.sit), {},
+					"Stop part way through a phrase (\"Psyche\" of \"Psyche Blast\" and \"Psyche Hammer\", or an incantation's first syllables) and its runes wait; finish it with the next thing you say (\"Blast\"). A rune that breaks while it waits breaks the spell. Works without the runes too.");
+				row(c, "slider", "sitFor", "A phrase sits for", num(s.sitFor), "1,60,1,{0} s", "How long a phrase stopped part way waits to be finished.");
 				row(c, "header", "h2", "Look");
 				row(c, "color", "color", "Spoken words", std::to_string(s.color));
 				row(c, "color", "ghost", "Words still to come", std::to_string(s.ghost));
@@ -952,6 +1076,8 @@ namespace runes
 			else if (option == "incoming") s.incoming = flag;
 			else if (option == "ghosts") s.ghosts = flag;
 			else if (option == "keep") s.keep = flag;
+			else if (option == "sit") s.sit = flag;
+			else if (option == "sitFor") s.sitFor = number;
 			else if (option == "hold") s.hold = number;
 			else if (option == "color") s.color = static_cast<std::uint32_t>(number);
 			else if (option == "ghost") s.ghost = static_cast<std::uint32_t>(number);
@@ -1025,10 +1151,27 @@ namespace runes
 			if (!g_active) {
 				g_active = true;
 				g_words.clear();
-				g_pool = 0.0;
+				// 0.17.0: a part that was waiting, finished now: its runes, wounds and all, begin the phrase
+				for (auto it = g_kept.begin(); it != g_kept.end(); ++it) {
+					if (it->kind != KeptKind::kPart || it->words.size() > said.size()) {
+						continue;
+					}
+					bool fits = true;
+					for (std::size_t i = 0; i < it->words.size(); ++i) {
+						fits = fits && it->words[i].text == said[i];
+					}
+					if (fits) {
+						g_words = std::move(it->words);
+						g_kept.erase(it);
+					}
+					break;
+				}
+				if (g_kept.empty() && g_words.empty()) {
+					g_pool = 0.0;  // with runes kept, their pool goes on
+					g_phraseStart = now;
+				}
 				g_absorbed = 0.0;
 				g_lastHealth = -1.0f;
-				g_phraseStart = now;
 			}
 			g_lastGuess = now;
 			const double tough = toughness(g_set);
@@ -1115,6 +1258,7 @@ namespace runes
 			}
 			if (had) {
 				shown = words_json();
+				g_lastEnded = g_words;  // 0.16.0: a line or modifiers kept from it keep its wounds
 			}
 		}
 		if (shown.empty()) {
@@ -1132,33 +1276,126 @@ namespace runes
 		g_waitAfter = false;
 	}
 
-	void hold_modifiers(const std::string& a_text, float a_seconds)
+	void hold_modifiers(const std::vector<std::string>& a_ids, float a_seconds)
 	{
+		const auto words = api::modifiers();
 		{
 			std::scoped_lock lock(g_lock);
-			if (!g_set.enabled) {
+			if (!g_set.enabled || !g_set.keep) {
 				return;
 			}
-			g_heldModsUntil = Clock::now() + std::chrono::milliseconds(static_cast<int>((std::max)(a_seconds, 0.0f) * 1000.0f));
+			const double tough = toughness(g_set);
+			const auto   until = Clock::now() + std::chrono::milliseconds(static_cast<int>((std::max)(a_seconds, 0.0f) * 1000.0f));
+			for (auto& k : g_kept) {
+				if (k.kind == KeptKind::kModifier) {
+					k.until = until;  // the hold starts again for all of them, as listen's does
+				}
+			}
+			for (const auto& id : a_ids) {
+				for (const auto& [mid, text] : words) {
+					if (mid == id) {
+						g_kept.push_back({ KeptKind::kModifier, id, -1, kept_words(plain_words(text), tough), until });
+					}
+				}
+			}
 		}
-		page::overlay({ { "kind", "vc_rune_held" }, { "text", a_text }, { "secs", a_seconds } });
+		send_kept();
 	}
 
 	void modifiers_used()
 	{
 		{
 			std::scoped_lock lock(g_lock);
-			if (!g_set.enabled) {
+			g_brokenMods.clear();
+			if (std::erase_if(g_kept, [](const Kept& k) { return k.kind == KeptKind::kModifier; }) == 0) {
 				return;
 			}
-			g_heldModsUntil = {};
 		}
-		page::overlay({ { "kind", "vc_rune_held" }, { "text", "" }, { "secs", 0 } });
+		send_kept();
 	}
 
-	void recitations_held(bool a_any)
+	bool modifier_broken(const std::string& a_id)
 	{
-		g_recsHeld = a_any;
+		std::scoped_lock lock(g_lock);
+		return g_brokenMods.contains(a_id);
+	}
+
+	void recitations_held(const std::vector<ReadLines>& a_recs)
+	{
+		bool changed = false;
+		{
+			std::scoped_lock lock(g_lock);
+			if (!g_set.enabled || !g_set.keep) {
+				return;
+			}
+			const double tough = toughness(g_set);
+			// lines no longer read go (spent, reset, or broken a moment ago and now unread)
+			changed = std::erase_if(g_kept, [&](const Kept& k) {
+				if (k.kind != KeptKind::kLine || k.dead) {
+					return false;
+				}
+				for (const auto& r : a_recs) {
+					if (r.id == k.id) {
+						return std::ranges::find(r.heard, k.chunk) == r.heard.end();
+					}
+				}
+				return true;
+			}) > 0;
+			for (const auto& r : a_recs) {
+				auto heard = r.heard;
+				std::ranges::sort(heard);
+				for (const int c : heard) {
+					if (c < 0 || c >= static_cast<int>(r.chunks.size()) ||
+						std::ranges::any_of(g_kept, [&](const Kept& k) { return k.kind == KeptKind::kLine && k.id == r.id && k.chunk == c; })) {
+						continue;
+					}
+					// before the modifiers and the waiting part, after the lines already kept
+					auto at = std::ranges::find_if(g_kept, [](const Kept& k) { return k.kind != KeptKind::kLine; });
+					g_kept.insert(at, Kept{ KeptKind::kLine, r.id, c, kept_words(plain_words(r.chunks[c]), tough) });
+					changed = true;
+				}
+			}
+		}
+		if (changed) {
+			send_kept();
+		}
+	}
+
+	void hold_part(float a_seconds)
+	{
+		json words;
+		{
+			std::scoped_lock lock(g_lock);
+			if (!g_set.enabled || g_words.empty()) {
+				return;
+			}
+			std::erase_if(g_kept, [](const Kept& k) { return k.kind == KeptKind::kPart; });
+			const auto until = Clock::now() + std::chrono::milliseconds(static_cast<int>((std::max)(a_seconds, 0.5f) * 1000.0f));
+			g_kept.push_back({ KeptKind::kPart, {}, -1, std::move(g_words), until });
+			g_words.clear();
+			g_active = false;
+			g_waitAfter = false;
+			g_endedAt = Clock::now();
+			words = words_json(false);
+		}
+		page::overlay({ { "kind", "vc_rune_end" }, { "words", std::move(words) }, { "kept", true } });
+	}
+
+	void drop_part()
+	{
+		{
+			std::scoped_lock lock(g_lock);
+			if (std::erase_if(g_kept, [](const Kept& k) { return k.kind == KeptKind::kPart; }) == 0) {
+				return;
+			}
+		}
+		send_kept();
+	}
+
+	float sit_seconds()
+	{
+		std::scoped_lock lock(g_lock);
+		return g_set.sit ? static_cast<float>(g_set.sitFor) : 0.0f;
 	}
 
 	bool leftovers_cast()

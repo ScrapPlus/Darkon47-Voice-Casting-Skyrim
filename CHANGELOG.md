@@ -1,4 +1,15 @@
-# Voice Casting changelog: 0.8.5 to 0.16.0
+# Voice Casting changelog: 0.8.5 to 0.17.0
+
+## 0.17.0
+- **Kept runes can be broken.** The runes kept up (recitation lines read, Metamagic words held)
+  are hurt like the words you are saying, by the same rules (Which word takes it, the shared
+  pool ...), and keep the wounds they took while you said them. A recitation line whose rune
+  breaks is no longer read; a held Metamagic word whose rune breaks is lost from the next cast.
+- **Let a phrase sit part way** (Spell Runes page, on by default). Stop part way through a phrase
+  ("Psyche" of "Psyche Blast" and "Psyche Hammer", or an incantation's first syllables) and its
+  runes wait, 6 seconds by default; finish it with the next thing you say ("Blast"). The
+  prediction overlay shows where you stopped. A rune that breaks while it waits breaks the spell;
+  saying something else lets it go. Works without the runes too.
 
 ## 0.16.0
 - **Spell Runes keep your words up until they are used.** The lines of a recitation you have read,

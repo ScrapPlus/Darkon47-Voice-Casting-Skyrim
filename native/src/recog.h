@@ -90,6 +90,13 @@ namespace recog
 		// a phrase is reported with Heard::modifiers_only, and the caller keeps the words for the next
 		// cast. Part of the grammar.
 		bool modifier_alone = false;
+
+		// 0.17.0: a phrase may stop part way and sit, to be finished by the next phrase ("psyche" ...
+		// "blast"): for this long (0: off). The grammar then also hears the first and last parts of
+		// each listed phrase (word by word; incantations a syllable at a time). A phrase that only
+		// begins one is reported with Heard::sat and kept; within sit_ms, the next is heard joined to
+		// it (its running guesses too, when the two together lead somewhere).
+		int sit_ms = 0;
 	};
 
 	enum class Kind
@@ -120,6 +127,9 @@ namespace recog
 		bool                     modifiers_only = false;  // nothing but modifier words was said (Options::modifier_alone)
 		bool                     adapted = false;         // kTrial: Windows took the trial's feedback text (it adapts to the voice)
 		bool                     timed_out = false;       // kTrial: nothing at all was said before the trial's time ran out
+		bool                     sat = false;           // 0.17.0: it only began a phrase; kept (text) to be finished
+		bool                     joined = false;        // 0.17.0: a phrase that sat, finished by this one (text is both)
+		bool                     dropped_part = false;  // 0.17.0: a phrase was sitting, and this didn't finish it
 	};
 
 	using HeardFn = std::function<void(const Heard&)>;

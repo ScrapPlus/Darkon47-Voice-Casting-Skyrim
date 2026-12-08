@@ -280,6 +280,7 @@ namespace api
 	std::vector<QuietRecitation> poll_quiet();
 	void announce_quiet(const QuietRecitation& a_quiet);  // main thread: hooks and the Papyrus event
 	bool reset_recitation(const std::string& a_id);
+	bool unread_chunk(const std::string& a_id, int a_chunk);  // 0.17.0: its rune broke
 	bool set_recitation_progress(const std::string& a_id, float a_fraction);
 	float recitation_progress(const std::string& a_id);  // 0..1, -1 when there is no such recitation
 	// for the recogniser: id -> chunks
