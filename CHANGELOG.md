@@ -1,4 +1,21 @@
-# Voice Casting changelog: 0.8.5 to 0.17.0
+# Voice Casting changelog: 0.8.5 to 0.18.0
+
+## 0.18.0
+- **When a broken word sets off a mishap** (Spell Runes page): two new choices.
+  - *A mishap doesn't stop the spell:* if the words still make a whole spell, it casts, and the
+    mishap from the broken word follows.
+  - *A mishap the moment a word breaks:* the mishap goes off as the rune breaks, not at the end of
+    the phrase. A phrase that is broken past saving then fails quietly, as the mishap already
+    happened. With no spell known yet, these mishaps cost a nominal 25 magicka.
+- **Finished spells' runes can still be broken** (Spell Runes page, off by default). The runes of
+  a spell you just cast stay hittable while they show; one that breaks sets off a mishap.
+- **A colour picker for colour settings.** Click the swatch for a shade square, a hue bar and
+  ready colours. The swatch follows the hex as you type it; the colour is kept on release, at
+  Enter, or a moment after you stop typing.
+- **The runes use the same lettering choices as Metamagic's on-screen words:** Normal, Bold,
+  Dragon, Daedric, Falmer, Dwemer, Mage, Handwritten, Book, and a font of your own. Falmer and
+  Dwemer letters are new. Each lettering can use your own font file (page/fonts/README.txt).
+  An old choice carries over.
 
 ## 0.17.0
 - **Kept runes can be broken.** The runes kept up (recitation lines read, Metamagic words held)

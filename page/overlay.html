@@ -27,6 +27,7 @@
                                          the player's front, each [x, y, size] or 0 (off screen); c its
                                          middle; rune k sits at turn + k x step degrees
     vc_rune_mishap   { id, name }        a broken cast went wrong
+    vc_rune_hurt     { words, broke }    0.18.0: a finished phrase's runes, still showing, were hit
     vc_rune_kept     { words, broke }    0.17.0: the kept runes changed (lines of recitations read, modifier
                                          words held, a phrase that sits part way): all of them, as above
 -->
@@ -317,8 +318,7 @@
         switch (String(m.kind).toLowerCase()) {
           case "vc_rune_settings":
             R.s = m.s || R.s;
-            if ((R.s.script | 0) === 3) VCRunes.loadFont("custom");
-            if ((R.s.script | 0) === 4) VCRunes.loadFont("daedric");
+            VCRunes.prepare(R.s.script | 0);
             built = "";
             break;
           case "vc_rune_words":
@@ -353,6 +353,11 @@
           case "vc_rune_ring":
             if (m.on) R.ring = { pts: m.pts || [], c: m.c || null, turn: +m.turn || 0, step: +m.step || 36 };
             placeRing();
+            return;
+          case "vc_rune_hurt":
+            // 0.18.0: a finished phrase's runes (still showing) were hit: as they are, the fade going on
+            R.words = m.words || [];
+            draw(m.broke);
             return;
           case "vc_rune_kept":
             // 0.17.0: the kept runes changed; a phrase being said keeps its runes after them, a
@@ -403,6 +408,7 @@
       case "vc_rune_pos":
       case "vc_rune_ring":
       case "vc_rune_kept":
+      case "vc_rune_hurt":
       case "vc_rune_mishap":
         Runes.message(m);
         return;

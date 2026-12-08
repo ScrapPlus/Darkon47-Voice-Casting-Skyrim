@@ -104,7 +104,22 @@
     padding: 8px; font: inherit; font-size: 14px; line-height: 1.45; resize: vertical; }
   textarea:focus { outline: none; border-color: var(--gold); }
   .textbox .line { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
-  .swatch { width: 22px; height: 22px; border: 1px solid var(--line); flex: none; }
+  .swatch { width: 22px; height: 22px; border: 1px solid var(--line); flex: none; cursor: pointer; }
+  /* 0.18.0: the colour picker */
+  .cpick { display: inline-flex; flex-direction: column; gap: 6px; }
+  .cpick .cbar { display: flex; align-items: center; gap: 8px; }
+  .cpick .cpanel { display: none; flex-direction: column; gap: 6px; padding: 8px; background: var(--panel2); border: 1px solid var(--line); width: 196px; }
+  .cpick.open .cpanel { display: flex; }
+  .cpick .sv { position: relative; width: 180px; height: 120px; cursor: crosshair; user-select: none;
+    background-image: linear-gradient(to top, #000, rgba(0,0,0,0)), linear-gradient(to right, #fff, rgba(255,255,255,0)); }
+  .cpick .hue { position: relative; width: 180px; height: 14px; cursor: pointer; user-select: none;
+    background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+  .cpick .knob { position: absolute; width: 10px; height: 10px; margin: -6px 0 0 -6px; border: 2px solid #fff; border-radius: 50%;
+    box-shadow: 0 0 2px #000; pointer-events: none; }
+  .cpick .hue .knob { top: 50%; height: 14px; width: 4px; margin: -9px 0 0 -3px; border-radius: 1px; }
+  .cpick .presets { display: flex; flex-wrap: wrap; gap: 4px; }
+  .cpick .presets div { width: 16px; height: 16px; border: 1px solid var(--line); cursor: pointer; }
+  .cpick input.bad { border-color: #c0503c; }
   #trainbar { display: none; align-items: center; gap: 12px; padding: 10px 16px; background: #1c2318;
     border-bottom: 1px solid var(--line); }
   #trainbar.on { display: flex; }
@@ -160,6 +175,82 @@
   function sendRaw(obj) { if (typeof window.vcAction === "function") window.vcAction(JSON.stringify(obj)); }
   function report(text) { sendRaw({ a: "log", text: String(text).slice(0, 400) }); }
   window.onerror = function (msg, src, line) { report("script error: " + msg + " (line " + line + ")"); };
+
+  // ---- 0.18.0: a colour picker: a swatch that opens a shade square and a hue bar, and the hex,
+  // which updates as it is typed. onPick(number) when a colour is settled (a release, a typed hex);
+  // key keeps it open across a redraw of the page.
+  function hexOf(n) { return ("000000" + ((n | 0) >>> 0 & 0xFFFFFF).toString(16)).slice(-6).toUpperCase(); }
+  function rgbToHsv(n) {
+    var r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, h = 0;
+    if (d) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: h * 60, s: mx ? d / mx : 0, v: mx };
+  }
+  function hsvToRgb(h, s, v) {
+    var f = function (k) { var x = (k + h / 60) % 6; return v - v * s * Math.max(0, Math.min(x, 4 - x, 1)); };
+    return Math.round(f(5) * 255) << 16 | Math.round(f(3) * 255) << 8 | Math.round(f(1) * 255);
+  }
+  var PRESETS = [0xFFFFFF, 0xE8F4FF, 0x9AA3AD, 0x000000, 0xFF5A3C, 0xFFD27F, 0xFFAA33, 0x8FD8FF, 0x5AA0FF, 0xA8E6A1, 0x4FC36B, 0xC9A0FF, 0xFF7FD0, 0xB0001E];
+  function colorPicker(value, onPick, key) {
+    var n = parseInt(value, 10) || 0, hsv = rgbToHsv(n);
+    var wrap = el("div", "cpick"), bar = el("div", "cbar"), sw = el("div", "swatch"), ci = document.createElement("input");
+    ci.type = "text"; ci.style.width = "80px"; ci.value = hexOf(n);
+    var panel = el("div", "cpanel"), sv = el("div", "sv"), svKnob = el("div", "knob"), hue = el("div", "hue"), hueKnob = el("div", "knob"), presets = el("div", "presets");
+    sv.appendChild(svKnob); hue.appendChild(hueKnob);
+    function show(fromHex) {
+      sw.style.background = "#" + hexOf(n);
+      if (!fromHex) { ci.value = hexOf(n); ci.classList.remove("bad"); }
+      sv.style.backgroundColor = "#" + hexOf(hsvToRgb(hsv.h, 1, 1));
+      svKnob.style.left = (hsv.s * 100) + "%"; svKnob.style.top = ((1 - hsv.v) * 100) + "%";
+      hueKnob.style.left = (hsv.h / 360 * 100) + "%";
+    }
+    var timer = null;
+    function settle(now) {
+      clearTimeout(timer);
+      if (now) onPick(n); else timer = setTimeout(function () { onPick(n); }, 450);
+    }
+    function drag(area, move) {
+      area.onmousedown = function (e) {
+        e.preventDefault();
+        var r = area.getBoundingClientRect();
+        var at = function (ev) { move(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height))); show(); };
+        at(e);
+        var mm = function (ev) { at(ev); };
+        var mu = function () { document.removeEventListener("mousemove", mm); document.removeEventListener("mouseup", mu); settle(true); };
+        document.addEventListener("mousemove", mm); document.addEventListener("mouseup", mu);
+      };
+    }
+    drag(sv, function (x, y) { hsv.s = x; hsv.v = 1 - y; n = hsvToRgb(hsv.h, hsv.s, hsv.v); });
+    drag(hue, function (x) { hsv.h = Math.min(359.9, x * 360); n = hsvToRgb(hsv.h, hsv.s, hsv.v); });
+    PRESETS.forEach(function (p) {
+      var d = el("div"); d.style.background = "#" + hexOf(p); d.title = "#" + hexOf(p);
+      d.onclick = function () { n = p; hsv = rgbToHsv(p); show(); settle(true); };
+      presets.appendChild(d);
+    });
+    // the hex: the swatch follows as it is typed; a whole colour is kept after a moment (or at Enter)
+    ci.oninput = function () {
+      var t = ci.value.replace(/^#/, "").trim();
+      if (/^[0-9a-fA-F]{6}$/.test(t) || /^[0-9a-fA-F]{3}$/.test(t)) {
+        if (t.length === 3) t = t[0] + t[0] + t[1] + t[1] + t[2] + t[2];
+        n = parseInt(t, 16); hsv = rgbToHsv(n); ci.classList.remove("bad"); show(true); settle(false);
+      } else {
+        ci.classList.add("bad");
+      }
+    };
+    ci.onkeydown = function (e) { if ((e.key === "Enter" || e.keyCode === 13) && !ci.classList.contains("bad")) settle(true); e.stopPropagation(); };
+    sw.title = "Choose a colour";
+    sw.onclick = function () {
+      var open = !wrap.classList.contains("open");
+      wrap.classList.toggle("open", open);
+      S.colorOpen = open ? key : null;
+    };
+    if (key && S.colorOpen === key) wrap.classList.add("open");
+    bar.appendChild(sw); bar.appendChild(ci);
+    panel.appendChild(sv); panel.appendChild(hue); panel.appendChild(presets);
+    wrap.appendChild(bar); wrap.appendChild(panel);
+    show();
+    return wrap;
+  }
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -729,11 +820,8 @@
         sel2.onchange = function () { change(i, sel2.value); };
         main.appendChild(sel2);
       } else if (o.type === "color") {
-        var n = parseInt(o.value, 10) || 0, hex = ("000000" + n.toString(16)).slice(-6);
-        var sw = el("div", "swatch"); sw.style.background = "#" + hex;
-        var ci = document.createElement("input"); ci.type = "text"; ci.value = hex; ci.style.width = "80px";
-        ci.onkeydown = function (e) { if (e.key === "Enter" || e.keyCode === 13) change(i, parseInt(ci.value.replace("#", ""), 16) || 0); e.stopPropagation(); };
-        main.appendChild(sw); main.appendChild(ci);
+        // 0.18.0: a picker; the hex updates as it is typed
+        main.appendChild(colorPicker(o.value, function (v) { change(i, v); }, A.page + ":" + (o.id || o.label)));
       } else if (o.type === "info") {
         main.appendChild(el("span", "value", o.value));
       } else if (o.type === "textarea") {

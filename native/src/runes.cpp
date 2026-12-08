@@ -49,12 +49,13 @@ namespace runes
 		}
 
 		// ---- Runes.json ----
-		constexpr int kSettingsVersion = 2;  // 0.15.0: new defaults (on, breakable, weaker words, a shared pool)
+		constexpr int kSettingsVersion = 3;  // 0.18.0: the scripts are Metamagic's lettering list (old numbers moved)  // 0.15.0: new defaults (on, breakable, weaker words, a shared pool)
 
 		struct Settings
 		{
 			bool          enabled = true;
-			int           script = 1;  // 0 plain letters, 1 dragon claw marks, 2 mage glyphs, 3 a font of your own, 4 Oblivion script (Daedric)
+			int           script = 2;  // 0.18.0, Metamagic's lettering: 0 Normal, 1 Bold, 2 Dragon, 3 Daedric, 4 Falmer, 5 Dwemer,
+			                           // 6 Mage, 7 Handwritten, 8 Book; 9 a font of your own
 			int           layout = 0;  // 0.15.0: 0 a circle around you, 1 a line over your head
 			double        radius = 70.0;      // the circle's, game units
 			double        ringHeight = 90.0;  // over your feet
@@ -87,6 +88,9 @@ namespace runes
 			                        // 6 where you are hit (0.15.0)
 			bool   carry = false;   // what breaks a word goes on to the next
 			bool   leftovers = true;
+			bool   mishapCast = false;     // 0.18.0: a broken word sets off a mishap, and the spell still goes off
+			bool   mishapOnBreak = false;  // 0.18.0: the mishap comes as a word breaks
+			bool   finishedBreak = false;  // 0.18.0: a finished spell's runes can still be broken (a mishap)
 			std::map<std::string, double> weights;  // by mishap id (unset: its default)
 			double drain = 50.0;     // % of the cost
 			double backlash = 25.0;  // % of the cost, as health
@@ -181,13 +185,13 @@ namespace runes
 				{ "ringHeight", s.ringHeight }, { "spin", s.spin }, { "slots", s.slots }, { "incoming", s.incoming }, { "ghosts", s.ghosts }, { "keep", s.keep }, { "sit", s.sit }, { "sitFor", s.sitFor }, { "color", hex(s.color) }, { "ghost", hex(s.ghost) }, { "broken", hex(s.broken) },
 				{ "scale", s.scale }, { "opacity", s.opacity }, { "height", s.height }, { "fx", s.fx }, { "fy", s.fy }, { "hold", s.hold }, { "damage", s.damage },
 				{ "measure", s.measure }, { "hitDamage", s.hitDamage }, { "multiplier", s.multiplier }, { "base", s.base }, { "perSkill", s.perSkill }, { "skill", s.skill },
-				{ "target", s.target }, { "carry", s.carry }, { "leftovers", s.leftovers }, { "weights", weights }, { "drain", s.drain }, { "backlash", s.backlash },
+				{ "target", s.target }, { "carry", s.carry }, { "leftovers", s.leftovers }, { "mishapCast", s.mishapCast }, { "mishapOnBreak", s.mishapOnBreak }, { "finishedBreak", s.finishedBreak }, { "weights", weights }, { "drain", s.drain }, { "backlash", s.backlash },
 				{ "tied", s.tied }, { "notify", s.notify } };
 		}
 
 		void clamp(Settings& s)
 		{
-			s.script = std::clamp(s.script, 0, 4);
+			s.script = std::clamp(s.script, 0, 9);
 			s.layout = std::clamp(s.layout, 0, 1);
 			s.radius = std::clamp(s.radius, 20.0, 300.0);
 			s.ringHeight = std::clamp(s.ringHeight, 0.0, 250.0);
@@ -255,6 +259,9 @@ namespace runes
 				s.target = j.value("target", s.target);
 				s.carry = j.value("carry", s.carry);
 				s.leftovers = j.value("leftovers", s.leftovers);
+				s.mishapCast = j.value("mishapCast", s.mishapCast);
+				s.mishapOnBreak = j.value("mishapOnBreak", s.mishapOnBreak);
+				s.finishedBreak = j.value("finishedBreak", s.finishedBreak);
 				if (const auto w = j.find("weights"); w != j.end() && w->is_object()) {
 					for (const auto& [id, value] : w->items()) {
 						if (value.is_number()) {
@@ -266,6 +273,12 @@ namespace runes
 				s.backlash = j.value("backlash", s.backlash);
 				s.tied = j.value("tied", s.tied);
 				s.notify = j.value("notify", s.notify);
+				if (j.value("version", 1) < 3) {
+					// 0.18.0: plain 0, claw marks 1, mage 2, own font 3, Oblivion 4 -> Metamagic's order
+					constexpr int kOld[] = { 0, 2, 6, 9, 3 };
+					const int     old = j.value("script", 1);
+					s.script = old >= 0 && old < 5 ? kOld[old] : 2;
+				}
 				if (j.value("version", 1) < 2) {
 					// 0.15.0: a file from 0.13/0.14 holds every setting, the old defaults too; those
 					// that are still the old defaults take the new ones
@@ -341,6 +354,11 @@ namespace runes
 			}
 			return words;
 		}
+		// 0.18.0: a finished phrase's runes, still on screen, that can still be hurt
+		bool finished_up()
+		{
+			return !g_active && g_set.finishedBreak && !g_words.empty() && Clock::now() - g_endedAt < std::chrono::duration<double>(g_set.hold);
+		}
 		// every rune that can be hurt, in the overlay's order
 		std::vector<Word*> all_words()
 		{
@@ -350,14 +368,14 @@ namespace runes
 					out.push_back(&w);
 				}
 			}
-			if (g_active) {
+			if (g_active || finished_up()) {
 				for (auto& w : g_words) {
 					out.push_back(&w);
 				}
 			}
 			return out;
 		}
-		bool anything_up() { return g_active || !g_kept.empty(); }
+		bool anything_up() { return g_active || !g_kept.empty() || finished_up(); }
 
 		// a kept group's words, taking the wounds of the last phrase's runes where the words match
 		std::vector<Word> kept_words(const std::vector<std::string>& a_texts, double a_tough)
@@ -544,13 +562,36 @@ namespace runes
 			std::vector<int>                         broke;
 			json                                     words;
 			std::vector<std::pair<std::string, int>> unread;
-			bool                                     phrase;
+			bool                                     phrase, finished = false;
+			std::string                              brokeText, heardText;  // 0.18.0: for a mishap now
+			int                                      wordsTotal = 0;
 			{
 				std::scoped_lock lock(g_lock);
 				if (!anything_up() || !g_set.enabled || !g_set.damage) {
 					return;
 				}
+				finished = finished_up();
+				std::size_t keptCount = 0;
+				for (const auto& k : g_kept) {
+					keptCount += k.words.size();
+				}
+				const auto all = all_words();
 				hurt(a_amount * g_set.multiplier, broke);
+				// 0.18.0: a mishap now: as a word breaks, or a finished spell's rune broke
+				bool now = false;
+				for (const int i : broke) {
+					const bool mine = static_cast<std::size_t>(i) >= keptCount;
+					if (g_set.mishapOnBreak || (mine && finished)) {
+						now = true;
+						brokeText += (brokeText.empty() ? "" : " ") + all[i]->text;
+					}
+				}
+				if (now) {
+					for (const auto* w : all) {
+						heardText += (heardText.empty() ? "" : " ") + w->text;
+					}
+					wordsTotal = static_cast<int>(all.size());
+				}
 				// 0.17.0: a kept rune that broke loses what it holds (a part waiting keeps its broken
 				// word: the phrase it finishes is broken)
 				for (auto& k : g_kept) {
@@ -566,8 +607,16 @@ namespace runes
 						logs::info("runes: the held modifier {} broke", k.id);
 					}
 				}
-				phrase = g_active;
+				phrase = g_active || finished;
 				words = words_json(phrase);
+			}
+			if (!brokeText.empty()) {
+				// a mishap of its own, after this (main thread); measured by a novice spell's cost, as no
+				// spell is known yet (or any more)
+				const int n = static_cast<int>(std::ranges::count(brokeText, ' ')) + 1;
+				SKSE::GetTaskInterface()->AddTask([heardText, brokeText, n, wordsTotal] {
+					mishap(nullptr, {}, heardText, {}, brokeText, {}, n, (std::max)(wordsTotal, n), 25.0);
+				});
 			}
 			for (const int i : broke) {
 				logs::info("runes: word {} broke ({}, {:.1f} damage)", i + 1, a_why, a_amount);
@@ -576,7 +625,7 @@ namespace runes
 				logs::info("runes: line {} of {} broke; it is no longer read", chunk + 1, id);
 				api::unread_chunk(id, chunk);
 			}
-			page::overlay({ { "kind", phrase ? "vc_rune_words" : "vc_rune_kept" }, { "words", std::move(words) }, { "broke", broke } });
+			page::overlay({ { "kind", finished ? "vc_rune_hurt" : phrase ? "vc_rune_words" : "vc_rune_kept" }, { "words", std::move(words) }, { "broke", broke } });
 		}
 
 		// ---- the game side (main thread) ----
@@ -982,8 +1031,9 @@ namespace runes
 				}
 				row(c, "toggle", "enabled", "Show the words as runes", on(s.enabled), {},
 					"Each word you say hangs in the air over you as a rune while you speak, with the words that can still come shown faintly ahead.");
-				row(c, "menu", "script", "Script", std::to_string(s.script), "Plain letters|Dragon claw marks|Mage glyphs|A font of your own|Oblivion script (Daedric)",
-					"How each letter is drawn. A font of your own: put custom.ttf (or .otf, .woff, .woff2) in the fonts folder beside overlay.html (Magelight/VoiceCasting/fonts or PrismaUI/views/VoiceCasting/fonts). Oblivion script: drawn Daedric-style letters, or a Daedric font of your own named daedric.ttf (.otf, .woff, .woff2) in the same folder.");
+				row(c, "menu", "script", "Script", std::to_string(s.script),
+					"Normal|Bold|Dragon script|Daedric script|Falmer script|Dwemer script|Mage script|Handwritten|Book|A font of your own",
+					"How each letter is drawn: the same choices as Metamagic's lettering. Dragon, Daedric, Falmer, Dwemer and Mage are drawn here in the spirit of the game's alphabets; Handwritten and Book use Windows' fonts. Any of them uses a font file of its own name when there is one (dragon.ttf, daedric.ttf, falmer.ttf ... or custom.ttf for A font of your own; .otf, .woff, .woff2 too) in the fonts folder beside overlay.html (Magelight/VoiceCasting/fonts or PrismaUI/views/VoiceCasting/fonts).");
 				row(c, "menu", "layout", "The runes form", std::to_string(s.layout), "A circle around you|A line over your head",
 					"A circle around you: each word takes its place on a slowly turning ring around you as you say it. A line over your head: the words in a row above you (or at a fixed place in first person).");
 				row(c, "slider", "radius", "Circle: size", num(s.radius), "20,300,5,{0}", "The circle's radius, in game units (you are about 30 across).");
@@ -1031,6 +1081,12 @@ namespace runes
 					"The damage left over after a word breaks hits the next one (the word being said, the oldest or a random word).");
 				row(c, "toggle", "leftovers", "Leftover words may cast another spell", on(s.leftovers), {},
 					"When the words left are another phrase you can cast (\"ka ri la\" with \"ri\" broken is \"ka la\"), that spell is cast. Off: any broken word ends in a mishap.");
+				row(c, "toggle", "mishapCast", "A broken word sets off a mishap, and the spell still goes off", on(s.mishapCast), {},
+					"Off (default): a cast with broken words goes off only when what is left is a phrase, with no mishap; a mishap comes only when it fails. On: any broken word sets off a mishap, and the spell still goes off when it can (what is left, or else what you said, when that is a phrase).");
+				row(c, "toggle", "mishapOnBreak", "A mishap as each word breaks", on(s.mishapOnBreak), {},
+					"On: a mishap comes the moment a rune breaks (the words you are saying, and the kept ones), not when the phrase ends; the phrase's end then sets off none of its own.");
+				row(c, "toggle", "finishedBreak", "A finished spell's runes can still break", on(s.finishedBreak), {},
+					"On: the runes of a phrase you finished can still be hit while they stay on screen (Keep the finished words for); one that breaks sets off a mishap, though the spell has gone off.");
 
 				row(c, "header", "h4", "Mishaps");
 				row(c, "info", "mi", "When a broken cast fails", "", {}, "One of these, chosen by weight (0: never).");
@@ -1097,6 +1153,9 @@ namespace runes
 			else if (option == "target") s.target = static_cast<int>(number);
 			else if (option == "carry") s.carry = flag;
 			else if (option == "leftovers") s.leftovers = flag;
+			else if (option == "mishapCast") s.mishapCast = flag;
+			else if (option == "mishapOnBreak") s.mishapOnBreak = flag;
+			else if (option == "finishedBreak") s.finishedBreak = flag;
 			else if (option.starts_with("w:")) s.weights[option.substr(2)] = number;
 			else if (option == "drain") s.drain = number;
 			else if (option == "backlash") s.backlash = number;
@@ -1398,6 +1457,18 @@ namespace runes
 		return g_set.sit ? static_cast<float>(g_set.sitFor) : 0.0f;
 	}
 
+	bool mishap_and_cast()
+	{
+		std::scoped_lock lock(g_lock);
+		return g_set.mishapCast;
+	}
+
+	bool mishap_on_break()
+	{
+		std::scoped_lock lock(g_lock);
+		return g_set.mishapOnBreak;
+	}
+
 	bool leftovers_cast()
 	{
 		std::scoped_lock lock(g_lock);
@@ -1411,7 +1482,7 @@ namespace runes
 	}
 
 	void mishap(RE::SpellItem* a_intended, const std::string& a_key, const std::string& a_heard, const std::string& a_left, const std::string& a_broken,
-		const std::vector<std::string>& a_modifiers, int a_wordsBroken, int a_wordsTotal)
+		const std::vector<std::string>& a_modifiers, int a_wordsBroken, int a_wordsTotal, double a_cost)
 	{
 		auto*      player = RE::PlayerCharacter::GetSingleton();
 		const auto s = current();
@@ -1424,7 +1495,7 @@ namespace runes
 			skill = g_skill;
 			ranges = g_severity;
 		}
-		const double cost = a_intended && player ? a_intended->CalculateMagickaCost(player) : 0.0;
+		const double cost = a_intended && player ? a_intended->CalculateMagickaCost(player) : (std::max)(a_cost, 0.0);
 		// 0.14.0: what was intended, measured
 		std::string mods;
 		double      magicka = cost;

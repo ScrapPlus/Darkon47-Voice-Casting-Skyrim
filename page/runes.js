@@ -1,21 +1,29 @@
 // Voice Casting 0.13.0: spell runes, drawn. Each letter of a word heard becomes a glyph in the chosen
 // script (VCRunes.word), and overlay.html lays the words out over the player's head.
 //
-//   script 0  Plain: the letters themselves, in the overlay's own font
-//   script 1  Dragon claw marks: three claw strokes on a 3x4 grid, a different three for every letter
-//   script 2  Mage glyphs: a stem with marks hung on it, read off the letter's number in bits
-//   script 3  A font of your own: fonts/custom.woff2 (or .woff, .ttf, .otf) beside this file, else Plain
-//   script 4  Oblivion script (0.15.0): fonts/daedric.woff2 (.woff, .ttf, .otf) when there is one, else
-//             Daedric-style letters drawn here: a pointed blade with barbs and hooks, by the letter's number
+// 0.18.0: the scripts are Metamagic's lettering choices (the game's own fonts), then a font of your
+// own. Each one uses a font file of its name in fonts/ when there is one (fonts/dragon.ttf, .otf,
+// .woff, .woff2 ...), else is made here:
+//   0 Normal        the letters, in the overlay's font
+//   1 Bold          the letters, bold
+//   2 Dragon        claw marks: three claw strokes on a 3x4 grid, a different three for every letter
+//   3 Daedric       a pointed blade with barbs and hooks, by the letter's number
+//   4 Falmer        a spine with chevrons and spurs, by the letter's number
+//   5 Dwemer        a square frame, its sides and a ring inside by the letter's number
+//   6 Mage          a stem with marks hung on it, read off the letter's number in bits
+//   7 Handwritten   the letters, in Windows' handwriting fonts
+//   8 Book          the letters, in a book face
+//   9 A font of your own: fonts/custom.*, else Normal
 //
-// The glyphs are made here, from rules, so they are the same in every game and need no files.
+// The glyphs are made from rules, so they are the same in every game and need no files.
 (function () {
   "use strict";
   var NS = "http://www.w3.org/2000/svg";
 
   // ---- fonts of the player's own: the first file of each name that loads ----
-  // custom: "A font of your own"; daedric: Oblivion script's (0.15.0)
-  var fonts = { custom: { family: "VCRunesCustom", state: "none" }, daedric: { family: "VCRunesDaedric", state: "none" } };
+  var NAMES = ["normal", "bold", "dragon", "daedric", "falmer", "dwemer", "mage", "handwritten", "book", "custom"];
+  var fonts = {};
+  NAMES.forEach(function (n) { fonts[n] = { family: "VCRunes_" + n, state: "none" }; });
   function loadFont(name) {
     var f = fonts[name || "custom"];
     if (!f || f.state !== "none") return;
@@ -31,10 +39,11 @@
         if (window.VCRunes.onfont) window.VCRunes.onfont();
       }, function () { f.state = "missing"; if (window.VCRunes.onfont) window.VCRunes.onfont(); });
     } else {
-      f.state = name === "daedric" ? "missing" : "ready";  // no way to tell: the drawn letters are the safe guess
+      f.state = name === "custom" ? "ready" : "missing";  // no way to tell: the made letters are the safe guess
     }
   }
-  function fontState() { return fonts.custom.state + "/" + fonts.daedric.state; }
+  function fontState() { return NAMES.map(function (n) { return fonts[n].state; }).join("/"); }
+  function prepare(script) { var n = NAMES[script | 0]; if (n) loadFont(n); }
 
   // ---- Draconic: the strokes a letter is made of ----
   // grid points, x 0..2, y 0..3, as a cell 30 wide and 40 high
@@ -132,34 +141,73 @@
     if (n % 3 === 0) poly(svg, [[15 + lean, 2], [11 + lean, 0], [19 + lean, 0]], color);  // a crown on the tip
   }
 
+  // ---- Falmer (0.18.0): a spine, chevrons and spurs by the letter's number ----
+  function falmer(svg, ch, color) {
+    var i = letterIndex(ch);
+    if (i < 0) { poly(svg, [[12, 4], [18, 4], [15, 12]], color); return; }
+    var n = i + 1;
+    line(svg, 15, 3, 15, 39, color, 2.2);                                              // the spine
+    if (n & 1) { line(svg, 6, 5, 15, 13, color, 2.2); line(svg, 24, 5, 15, 13, color, 2.2); }   // a chevron at the top
+    if (n & 2) { line(svg, 6, 26, 15, 18, color, 2.2); line(svg, 24, 26, 15, 18, color, 2.2); } // a chevron upturned
+    if (n & 4) line(svg, 15, 22, 5, 17, color, 2.2);                                  // a spur up-left
+    if (n & 8) line(svg, 15, 30, 25, 35, color, 2.2);                                 // a spur down-right
+    if (n & 16) poly(svg, [[15, 34], [9, 41], [21, 41]], color);                      // a pointed foot
+    if (n % 3 === 0) dot(svg, 23, 15, 2.2, color);                                    // an eye
+  }
+
+  // ---- Dwemer (0.18.0): a square frame, by the letter's number ----
+  function dwemer(svg, ch, color) {
+    var i = letterIndex(ch);
+    if (i < 0) { dot(svg, 15, 21, 3, color); return; }
+    var n = i + 1;
+    line(svg, 15, 6, 15, 36, color, 2.2);                                             // the axle
+    if (n & 1) line(svg, 5, 6, 25, 6, color, 2.4);                                    // the top
+    if (n & 2) line(svg, 5, 6, 5, 36, color, 2.4);                                    // the left side
+    if (n & 4) line(svg, 25, 6, 25, 36, color, 2.4);                                  // the right side
+    if (n & 8) line(svg, 5, 36, 25, 36, color, 2.4);                                  // the bottom
+    if (n & 16) {                                                                     // a ring on the axle
+      var c = document.createElementNS(NS, "circle");
+      c.setAttribute("cx", 15); c.setAttribute("cy", 21); c.setAttribute("r", 6);
+      c.setAttribute("fill", "none"); c.setAttribute("stroke", color); c.setAttribute("stroke-width", 2.2);
+      svg.appendChild(c);
+    }
+    if (n % 3 === 0) line(svg, 9, 21, 21, 21, color, 2.2);                            // a crossbar
+  }
+
+  var MADE = { 2: dragon, 3: daedric, 4: falmer, 5: dwemer, 6: mage };
+  // the letters as text: the face (and weight) each text script falls back to
+  var FACES = { 0: "", 1: "", 7: "'Segoe Script', 'Lucida Handwriting', 'Brush Script MT', cursive", 8: "'Book Antiqua', 'Palatino Linotype', Palatino, Georgia, serif", 9: "" };
+
   function glyph(ch, script, color) {
     var svg = document.createElementNS(NS, "svg");
     svg.setAttribute("viewBox", "0 0 30 42");
     svg.setAttribute("class", "vcr-glyph");
-    if (script === 1) dragon(svg, ch, color); else if (script === 4) daedric(svg, ch, color); else mage(svg, ch, color);
+    (MADE[script] || mage)(svg, ch, color);
     return svg;
   }
 
   // a word as an element: one glyph per letter (or the letters as text)
   function word(text, script, color) {
+    script = script | 0;
+    if (script < 0 || script >= NAMES.length) script = 0;
     var box = document.createElement("span");
     box.className = "vcr-letters";
     var letters = String(text || "").toLowerCase().replace(/[^a-z']/g, "");
-    if (script === 3 || script === 4) {
-      var name = script === 3 ? "custom" : "daedric";
-      loadFont(name);
-      if (fonts[name].state === "ready") {
-        box.textContent = letters;
-        box.style.fontFamily = fonts[name].family + ", serif";
-        box.style.color = color;
-        box.className += " vcr-text";
-        return box;
-      }
-      if (script === 3) script = 0;  // no font of your own: plain letters; Oblivion script draws its own
+    var name = NAMES[script];
+    loadFont(name);
+    if (fonts[name].state === "ready") {
+      box.textContent = letters;
+      box.style.fontFamily = fonts[name].family + ", serif";
+      box.style.color = color;
+      if (script === 1) box.style.fontWeight = "700";
+      box.className += " vcr-text";
+      return box;
     }
-    if (script !== 1 && script !== 2 && script !== 4) {
+    if (!MADE[script]) {
       box.textContent = letters;
       box.style.color = color;
+      if (FACES[script]) box.style.fontFamily = FACES[script];
+      if (script === 1) box.style.fontWeight = "800";
       box.className += " vcr-text";
       return box;
     }
@@ -167,5 +215,6 @@
     return box;
   }
 
-  window.VCRunes = { word: word, fontState: fontState, loadFont: loadFont, onfont: null };
+  window.VCRunes = { word: word, fontState: fontState, loadFont: loadFont, prepare: prepare, onfont: null,
+                     names: "Normal|Bold|Dragon script|Daedric script|Falmer script|Dwemer script|Mage script|Handwritten|Book|A font of your own" };
 })();

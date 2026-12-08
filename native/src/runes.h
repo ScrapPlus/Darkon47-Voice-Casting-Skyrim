@@ -41,6 +41,12 @@ namespace runes
 	// "Leftover words may cast another spell"
 	bool leftovers_cast();
 
+	// 0.18.0: "A broken word sets off a mishap, and the spell still goes off": a cast whose words
+	// broke is cast anyway when what was said (or what is left) is a phrase, with a mishap besides
+	bool mishap_and_cast();
+	// 0.18.0: "A mishap as a word breaks": the mishap comes at the break, none at the phrase's end
+	bool mishap_on_break();
+
 	// 0.16.0, words kept up until they are used. 0.17.0: they are runes like the others, hurt by what
 	// hurts the words being said, and a kept rune that breaks loses what it holds. Any thread.
 	//
@@ -79,8 +85,9 @@ namespace runes
 	// weight, offers it to the "mishap" hooks, carries it out.
 	// 0.14.0: a_modifiers, the modifier ids that were meant (broken ones too); a_wordsBroken and
 	// a_wordsTotal, of the whole phrase. They measure how bad it is (severity).
+	// 0.18.0: a_cost, the magicka it is measured by when there is no spell (a rune broken mid-phrase); -1: the spell's
 	void mishap(RE::SpellItem* a_intended, const std::string& a_key, const std::string& a_heard, const std::string& a_left, const std::string& a_broken,
-		const std::vector<std::string>& a_modifiers, int a_wordsBroken, int a_wordsTotal);
+		const std::vector<std::string>& a_modifiers, int a_wordsBroken, int a_wordsTotal, double a_cost = -1.0);
 
 	// 0.15.0: what the Spell Runes page says of a mishap ("" back to the default); kept by id
 	bool set_mishap_description(const std::string& a_id, const std::string& a_text);

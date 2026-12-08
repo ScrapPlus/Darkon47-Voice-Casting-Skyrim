@@ -1268,9 +1268,40 @@ namespace hearing
 				(a_end.broken[i] ? lost : left).push_back(a_end.words[i]);
 			}
 			const bool ownBroken = left.size() < a_end.words.size();
+			// 0.18.0: the mishap settings: a mishap even when the spell goes off, and one at the break
+			// (runes.cpp) instead of at the end
+			const bool castAnyway = runes::mishap_and_cast();
+			const bool atBreak = runes::mishap_on_break();
+			RE::SpellItem* intended = nullptr;
+			if (a_heard.syllables) {
+				const auto k = table::key_for(a_heard.text);
+				intended = k.empty() ? nullptr : spell_for(k);
+			} else if (!a_heard.key.empty()) {
+				intended = named(a_heard.key).spell;
+			}
+			const auto original = a_heard;
+			// a mishap after the cast (queued behind it, so a tongue-tied mishap doesn't stop it)
+			auto mishapAfter = [&](const std::string& a_left) {
+				if (atBreak) {
+					return;  // it came at the break
+				}
+				int total = static_cast<int>(a_end.words.size());
+				for (const auto& [mid, words] : api::modifiers()) {
+					if (std::ranges::find(meant, mid) != meant.end()) {
+						total += static_cast<int>(std::ranges::count(plain(words), ' ')) + 1;
+					}
+				}
+				total = (std::max)(total, static_cast<int>(lost.size()));
+				SKSE::GetTaskInterface()->AddTask([intended, key = original.key, text = original.text, a_left, broken = joined(lost), meant, n = static_cast<int>(lost.size()), total] {
+					runes::mishap(intended, key, text, a_left, broken, meant, n, total);
+				});
+			};
 			if (!ownBroken) {
 				// only modifier words broke: the spell goes ahead without them
 				heard_go(a_heard, a_heardAt, mods);
+				if (castAnyway) {
+					mishapAfter(joined(left));
+				}
 				return;
 			}
 			if (a_heard.kind == recog::Kind::kFinal && a_heard.confidence < g_minConfidence) {
@@ -1286,14 +1317,21 @@ namespace hearing
 				a_heard.syllables = false;
 				a_heard.nearest = false;
 				heard_go(a_heard, a_heardAt, mods);
+				if (castAnyway) {
+					mishapAfter(leftText);
+				}
 				return;
 			}
-			RE::SpellItem* intended = nullptr;
-			if (a_heard.syllables) {
-				const auto k = table::key_for(a_heard.text);
-				intended = k.empty() ? nullptr : spell_for(k);
-			} else if (!a_heard.key.empty()) {
-				intended = named(a_heard.key).spell;
+			if (castAnyway && (intended || (!a_heard.key.empty() && a_heard.key != "stop"))) {
+				// 0.18.0: what was said is a phrase: it still goes off, with a mishap
+				logs::info("runes: \"{}\" broke, but goes off anyway (with a mishap)", a_heard.text);
+				heard_go(a_heard, a_heardAt, mods);
+				mishapAfter(leftText);
+				return;
+			}
+			if (atBreak) {
+				logs::info("runes: \"{}\" broke and fails; its mishap came at the break", a_heard.text);
+				return;
 			}
 			// every word of the phrase: the spell's, and the meant modifiers' (some of which may have broken)
 			int total = static_cast<int>(a_end.words.size());
