@@ -1,4 +1,15 @@
-# Voice Casting changelog: 0.8.5 to 0.15.1
+# Voice Casting changelog: 0.8.5 to 0.16.0
+
+## 0.16.0
+- **Spell Runes keep your words up until they are used.** The lines of a recitation you have read,
+  and Metamagic words said on their own, stay on the circle (before the words you say next) until
+  the spell that uses them is cast, or they lapse. More runes than a turn holds close up to share
+  the circle. "Keep words up until they are used" on the Spell Runes page (on by default).
+- **An opener for Spell Prediction.** Say "show me the words" (your own phrase, on the Spell
+  Prediction page) and the overlay comes up at the start: the first syllables and words of your
+  spells, shouts and powers, the Metamagic words, and the first (or next) line of each recitation.
+  It stays 8 seconds (a setting), or until the next phrase you say is over. Heard like a command
+  phrase, so the MCM's Command certainty applies.
 
 ## 0.15.1
 - **Spell Prediction keeps its place in a recitation.** A misheard word no longer throws the view

@@ -59,6 +59,7 @@ namespace runes
 			double        spin = 20.0;        // degrees a second
 			int           slots = 10;         // runes a full turn holds
 			bool          ghosts = true;
+			bool          keep = true;        // 0.16.0: words read or held for a cast stay up until it is cast
 			std::uint32_t color = 0xE8F4FF;   // spoken words
 			std::uint32_t ghost = 0x9AA3AD;   // words still to come
 			std::uint32_t broken = 0xFF5A3C;  // a breaking rune
@@ -117,6 +118,8 @@ namespace runes
 		double            g_hitAngle = 0.0;   // 0.15.0: where the last hit came from, degrees clockwise from your front
 		Clock::time_point g_hitAt{};
 		Clock::time_point g_phraseStart{};    // the circle turns from here
+		Clock::time_point g_heldModsUntil{};   // 0.16.0: modifier words held for the next cast, until then
+		std::atomic<bool> g_recsHeld{ false };  // 0.16.0: a recitation has lines read
 		api::Context        g_lastMishap;                          // 0.14.0: the last "mishap" event's values
 
 		// 0.14.0: how bad a failed cast is, 0 to 2: how much magicka went in, how hard the spell
@@ -153,7 +156,7 @@ namespace runes
 				weights[id] = w;
 			}
 			return { { "version", kSettingsVersion }, { "enabled", s.enabled }, { "script", s.script }, { "layout", s.layout }, { "radius", s.radius },
-				{ "ringHeight", s.ringHeight }, { "spin", s.spin }, { "slots", s.slots }, { "incoming", s.incoming }, { "ghosts", s.ghosts }, { "color", hex(s.color) }, { "ghost", hex(s.ghost) }, { "broken", hex(s.broken) },
+				{ "ringHeight", s.ringHeight }, { "spin", s.spin }, { "slots", s.slots }, { "incoming", s.incoming }, { "ghosts", s.ghosts }, { "keep", s.keep }, { "color", hex(s.color) }, { "ghost", hex(s.ghost) }, { "broken", hex(s.broken) },
 				{ "scale", s.scale }, { "opacity", s.opacity }, { "height", s.height }, { "fx", s.fx }, { "fy", s.fy }, { "hold", s.hold }, { "damage", s.damage },
 				{ "measure", s.measure }, { "hitDamage", s.hitDamage }, { "multiplier", s.multiplier }, { "base", s.base }, { "perSkill", s.perSkill }, { "skill", s.skill },
 				{ "target", s.target }, { "carry", s.carry }, { "leftovers", s.leftovers }, { "weights", weights }, { "drain", s.drain }, { "backlash", s.backlash },
@@ -207,6 +210,7 @@ namespace runes
 				s.slots = j.value("slots", s.slots);
 				s.incoming = j.value("incoming", s.incoming);
 				s.ghosts = j.value("ghosts", s.ghosts);
+				s.keep = j.value("keep", s.keep);
 				s.color = parse_color(j.value("color", json{}), s.color);
 				s.ghost = parse_color(j.value("ghost", json{}), s.ghost);
 				s.broken = parse_color(j.value("broken", json{}), s.broken);
@@ -586,7 +590,8 @@ namespace runes
 				}
 				absorbed = std::exchange(g_absorbed, 0.0);
 				g_lastHealth = g_active ? health : -1.0f;
-				active = g_active || now - g_endedAt < std::chrono::duration<double>(s.hold + 1.0);
+				active = g_active || now - g_endedAt < std::chrono::duration<double>(s.hold + 1.0) ||
+				         (s.keep && (g_recsHeld || now < g_heldModsUntil));  // 0.16.0: words kept up
 			}
 			if (ended) {
 				page::overlay({ { "kind", "vc_rune_end" }, { "words", json::array() } });
@@ -867,6 +872,8 @@ namespace runes
 				row(c, "toggle", "ghosts", "Show the words still to come", on(s.ghosts), {},
 					"A recitation's next words, and a spell's once only one phrase can still follow what you said, in the faint colour.");
 				row(c, "slider", "hold", "Keep the finished words for", num(s.hold), "0,10,0.5,{1} s");
+				row(c, "toggle", "keep", "Keep words up until they are used", on(s.keep), {},
+					"The lines of a recitation you have read, and Metamagic words said on their own, stay up as runes (before the words you say next) until the spell that uses them is cast, or they lapse.");
 				row(c, "header", "h2", "Look");
 				row(c, "color", "color", "Spoken words", std::to_string(s.color));
 				row(c, "color", "ghost", "Words still to come", std::to_string(s.ghost));
@@ -944,6 +951,7 @@ namespace runes
 			else if (option == "slots") s.slots = static_cast<int>(number);
 			else if (option == "incoming") s.incoming = flag;
 			else if (option == "ghosts") s.ghosts = flag;
+			else if (option == "keep") s.keep = flag;
 			else if (option == "hold") s.hold = number;
 			else if (option == "color") s.color = static_cast<std::uint32_t>(number);
 			else if (option == "ghost") s.ghost = static_cast<std::uint32_t>(number);
@@ -1122,6 +1130,35 @@ namespace runes
 	{
 		std::scoped_lock lock(g_lock);
 		g_waitAfter = false;
+	}
+
+	void hold_modifiers(const std::string& a_text, float a_seconds)
+	{
+		{
+			std::scoped_lock lock(g_lock);
+			if (!g_set.enabled) {
+				return;
+			}
+			g_heldModsUntil = Clock::now() + std::chrono::milliseconds(static_cast<int>((std::max)(a_seconds, 0.0f) * 1000.0f));
+		}
+		page::overlay({ { "kind", "vc_rune_held" }, { "text", a_text }, { "secs", a_seconds } });
+	}
+
+	void modifiers_used()
+	{
+		{
+			std::scoped_lock lock(g_lock);
+			if (!g_set.enabled) {
+				return;
+			}
+			g_heldModsUntil = {};
+		}
+		page::overlay({ { "kind", "vc_rune_held" }, { "text", "" }, { "secs", 0 } });
+	}
+
+	void recitations_held(bool a_any)
+	{
+		g_recsHeld = a_any;
 	}
 
 	bool leftovers_cast()

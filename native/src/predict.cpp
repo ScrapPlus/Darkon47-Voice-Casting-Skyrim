@@ -2,6 +2,7 @@
 
 #include "api.h"
 #include "page.h"
+#include "runes.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -41,6 +42,9 @@ namespace predict
 			double        opacity = 0.9;
 			double        x = 0.34;  // top left corner, fractions of the screen (beside the subtitle line)
 			double        y = 0.66;
+			bool          opener = true;                    // 0.16.0: a phrase that shows what can be said
+			std::string   openerWords = "show me the words";
+			double        reveal = 8.0;                     // seconds it shows it (or until the next phrase ends)
 		};
 
 		std::mutex g_lock;
@@ -58,7 +62,8 @@ namespace predict
 		{
 			return { { "enabled", s.enabled }, { "show", s.show }, { "depth", s.depth }, { "branches", s.branches }, { "hold", s.hold }, { "incantations", s.incantations },
 				{ "names", s.names }, { "phrases", s.phrases }, { "shouts", s.shouts }, { "powers", s.powers }, { "recitations", s.recitations }, { "metamagic", s.metamagic },
-				{ "color", hex(s.color) }, { "result", hex(s.result) }, { "heard", hex(s.heard) }, { "meta", hex(s.meta) }, { "recite", hex(s.recite) }, { "scale", s.scale }, { "opacity", s.opacity }, { "x", s.x }, { "y", s.y } };
+				{ "color", hex(s.color) }, { "result", hex(s.result) }, { "heard", hex(s.heard) }, { "meta", hex(s.meta) }, { "recite", hex(s.recite) }, { "scale", s.scale }, { "opacity", s.opacity }, { "x", s.x }, { "y", s.y },
+				{ "opener", s.opener }, { "openerWords", s.openerWords }, { "reveal", s.reveal } };
 		}
 
 		std::uint32_t parse_color(const json& a_value, std::uint32_t a_fallback)
@@ -85,6 +90,7 @@ namespace predict
 			s.opacity = std::clamp(s.opacity, 0.2, 1.0);
 			s.x = std::clamp(s.x, 0.0, 0.98);
 			s.y = std::clamp(s.y, 0.0, 0.98);
+			s.reveal = std::clamp(s.reveal, 2.0, 60.0);
 		}
 
 		Settings read_file()
@@ -117,6 +123,9 @@ namespace predict
 				s.opacity = j.value("opacity", s.opacity);
 				s.x = j.value("x", s.x);
 				s.y = j.value("y", s.y);
+				s.opener = j.value("opener", s.opener);
+				s.openerWords = j.value("openerWords", s.openerWords);
+				s.reveal = j.value("reveal", s.reveal);
 			} catch (const std::exception& e) {
 				logs::warn("predict: {} could not be read ({}); using the defaults", kFile, e.what());
 			}
@@ -158,12 +167,28 @@ namespace predict
 			page::overlay({ { "kind", "vc_predict_state" }, { "listening", listening }, { "paused", paused } });
 		}
 
+		// 0.16.0: the opener phrase, registered as a command while it is wanted ("" when it took)
+		std::string apply_opener(const Settings& s)
+		{
+			if (!s.enabled || !s.opener) {
+				api::unregister_command(kOpenerId);
+				return {};
+			}
+			auto why = api::register_command(kOpenerId, s.openerWords);
+			if (!why.empty()) {
+				api::unregister_command(kOpenerId);
+				logs::warn("predict: the opener \"{}\" can't be used: {}", s.openerWords, why);
+			}
+			return why;
+		}
+
 		void changed(const Settings& a_new)
 		{
 			{
 				std::scoped_lock lock(g_lock);
 				g_set = a_new;
 			}
+			apply_opener(a_new);
 			write_file(a_new);
 			page::overlay_wanted(a_new.enabled);
 			send_settings();
@@ -206,6 +231,12 @@ namespace predict
 					"At most this many continuations at each step, the ones that lead to the most spells first; the rest are counted as \"+N more\".");
 				row(c, "slider", "hold", "Show the finished spell for", num(s.hold), "0,10,0.5,{1} s",
 					"After a phrase ends, the path you said and what it cast stay on screen this long.");
+				row(c, "header", "ho", "Opener");
+				row(c, "toggle", "opener", "An opener shows what you can say", on(s.opener), {},
+					"Say the opener phrase and the overlay comes up, at the start: the first syllables and words of your spells, shouts and powers, the Metamagic words, and the first (or next) line of each recitation. Handy with \"Only while you speak\".");
+				row(c, "input", "openerWords", "The opener", s.openerWords, {},
+					"The phrase, a few words. It is heard like a mod's command phrase, as sure as the MCM's Command certainty asks.");
+				row(c, "slider", "reveal", "Show it for", num(s.reveal), "2,60,1,{0} s", "How long it stays up after the opener, or until the next phrase you say is over.");
 				row(c, "header", "h2", "What it shows");
 				row(c, "toggle", "incantations", "Incantations", on(s.incantations), {}, "The spells' incantations, a syllable at a time.");
 				row(c, "toggle", "names", "Spell names", on(s.names), {}, "The spells' names, a word at a time.");
@@ -270,7 +301,18 @@ namespace predict
 			else if (option == "opacity") s.opacity = number;
 			else if (option == "x") s.x = number / 100.0;
 			else if (option == "y") s.y = number / 100.0;
-			else return;
+			else if (option == "opener") s.opener = flag;
+			else if (option == "reveal") s.reveal = number;
+			else if (option == "openerWords") {
+				auto next = s;
+				next.openerWords = value;
+				if (auto why = apply_opener(next); !why.empty() && next.enabled && next.opener) {
+					a_context->put_text("message", "That opener can't be used: " + why + ".", true);
+					apply_opener(s);  // the old one again
+					return;
+				}
+				s = next;
+			} else return;
 			clamp(s);
 			changed(s);
 		}
@@ -360,6 +402,7 @@ namespace predict
 			g_set = read_file();
 		}
 		page::overlay_wanted(current().enabled);
+		apply_opener(current());
 		api::add_menu_page(kOwner, kPredictPage, &predict_page, nullptr);
 		api::add_menu_page(kOwner, kChosenPage, &chosen_page, nullptr);
 		logs::info("predict: overlay {}", current().enabled ? "on" : "off");
@@ -395,7 +438,9 @@ namespace predict
 	void recitations()
 	{
 		json recs = json::array();
+		bool read = false;
 		for (auto& r : api::recitation_views()) {
+			read = read || !r.heard.empty();
 			recs.push_back({ { "id", r.id }, { "chunks", std::move(r.chunks) }, { "heard", std::move(r.heard) } });
 		}
 		{
@@ -405,6 +450,7 @@ namespace predict
 			}
 			g_recs = recs;
 		}
+		runes::recitations_held(read);  // 0.16.0: their runes stay up
 		page::overlay({ { "kind", "vc_predict_recite" }, { "recs", std::move(recs) } });
 	}
 
@@ -484,5 +530,19 @@ namespace predict
 			}
 		}
 		return { { "kind", "vc_chosen" }, { "keys", keys }, { "powers", api::chosen_only("powers") }, { "shouts", api::chosen_only("shouts") } };
+	}
+
+	void reveal()
+	{
+		double secs;
+		{
+			std::scoped_lock lock(g_lock);
+			if (!g_set.enabled) {
+				return;
+			}
+			secs = g_set.reveal;
+		}
+		logs::info("predict: the opener was said");
+		page::overlay({ { "kind", "vc_predict_reveal" }, { "secs", secs } });
 	}
 }

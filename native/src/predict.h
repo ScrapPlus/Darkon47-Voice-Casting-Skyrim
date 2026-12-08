@@ -34,6 +34,11 @@ namespace predict
 	// the overlay view (re)loaded: send it everything (game thread)
 	void resend();
 
+	// 0.16.0: the opener, a command phrase of Voice Casting's own (registered while the overlay and
+	// the opener are on): said, the overlay shows what can be said for a while. Any thread.
+	inline constexpr const char* kOpenerId = "vc_opener";
+	void reveal();
+
 	// the settings and the tree's phrases as one message (the web page's placing mode)
 	nlohmann::json placing_message();
 

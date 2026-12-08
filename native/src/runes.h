@@ -41,6 +41,13 @@ namespace runes
 	// "Leftover words may cast another spell"
 	bool leftovers_cast();
 
+	// 0.16.0, words kept up until they are used: modifier words said by themselves, held for the next
+	// cast for a_seconds (the overlay adds them to the circle), and used up or dropped ("" text);
+	// and whether any recitation has lines read (predict::recitations, when they change). Any thread.
+	void hold_modifiers(const std::string& a_text, float a_seconds);
+	void modifiers_used();
+	void recitations_held(bool a_any);
+
 	// tongue-tied (a mishap): voice casting is silent for a while. Any thread.
 	bool tongue_tied();
 

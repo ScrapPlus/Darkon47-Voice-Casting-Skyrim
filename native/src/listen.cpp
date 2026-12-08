@@ -654,14 +654,21 @@ namespace hearing
 		// used up (main thread)
 		std::string with_pending(const std::string& a_modifiers)
 		{
-			std::string      out;
-			std::scoped_lock lock(g_pendingLock);
-			if (!g_pending.ids.empty() && Clock::now() <= g_pending.until) {
-				for (const auto& id : g_pending.ids) {
-					out += (out.empty() ? "" : ",") + id;
+			std::string out;
+			bool        had = false;
+			{
+				std::scoped_lock lock(g_pendingLock);
+				had = !g_pending.ids.empty();
+				if (had && Clock::now() <= g_pending.until) {
+					for (const auto& id : g_pending.ids) {
+						out += (out.empty() ? "" : ",") + id;
+					}
 				}
+				g_pending = {};
 			}
-			g_pending = {};
+			if (had) {
+				runes::modifiers_used();  // 0.16.0: their runes go
+			}
 			if (!a_modifiers.empty()) {
 				out += (out.empty() ? "" : ",") + a_modifiers;
 			}
@@ -1352,6 +1359,7 @@ namespace hearing
 							}
 							g_pending.until = Clock::now() + std::chrono::milliseconds(static_cast<int>(hold * 1000.0f));
 						}
+						runes::hold_modifiers(a_heard.text, hold);  // 0.16.0: their runes stay up until the cast
 						SKSE::GetTaskInterface()->AddTask([mods, text = a_heard.text] { modifiers_heard(mods, text, true); });
 					}
 				}
@@ -1406,6 +1414,10 @@ namespace hearing
 				const bool unsure = a_heard.confidence < g_commandConfidence;
 				if (a_heard.kind == recog::Kind::kFinal && unsure) {
 					logs::info("command {}: {:.2f} is under the command certainty {:.2f}; ignored", a_heard.key.substr(4), a_heard.confidence, g_commandConfidence.load());
+				}
+				if (a_heard.kind == recog::Kind::kFinal && !unsure && a_heard.key == "cmd:" + std::string(predict::kOpenerId)) {
+					predict::reveal();  // 0.16.0: the opener shows what can be said
+					return;
 				}
 				if (a_heard.kind == recog::Kind::kFinal && !unsure) {
 					SKSE::GetTaskInterface()->AddTask([id = a_heard.key.substr(4), text = a_heard.text, conf = a_heard.confidence] {
