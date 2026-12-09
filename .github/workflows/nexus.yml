@@ -1,0 +1,83 @@
+# Uploads each published release's zip to the Nexus Mods page as a new version of its file.
+# Releases are made by release.ps1: v<version> is Voice Casting, metamagic-v<version> and
+# recitations-v<version> the add-ons. Needs the NEXUSMODS_API_KEY secret (nexusmods.com/settings/api-keys).
+name: Upload to Nexus Mods
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to upload again (v0.18.0, metamagic-v1.4.0, recitations-v1.4.0)"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  MOD_ID: "198482"  # skyrimspecialedition/mods/198482
+
+jobs:
+  nexus:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Pick the Nexus file
+        id: pick
+        run: |
+          case "$TAG" in
+            v[0-9]*)
+              file_id=839614; asset=VoiceCasting.zip; version="${TAG#v}"; name="VoiceCasting"; primary=true
+              desc="Cast spells, shouts and incantations by speaking them. Needs SKSE. See the changelog for what's new." ;;
+            metamagic-v[0-9]*)
+              file_id=839616; asset=VoiceCasting-Metamagic.zip; version="${TAG#metamagic-v}"; name="VoiceCasting Metamagic"; primary=false
+              desc="Add-on: modifier words said with an incantation change the cast (\"magna ka zuka\" is a stronger Sparks). Needs Voice Casting." ;;
+            recitations-v[0-9]*)
+              file_id=839619; asset=VoiceCasting-Recitations.zip; version="${TAG#recitations-v}"; name="VoiceCasting Recitations"; primary=false
+              desc="Add-on: texts read aloud to charge a spell; the more of the passage read, the stronger the cast. Needs Voice Casting." ;;
+            *)
+              echo "::notice::$TAG is not a Nexus release; nothing to upload"
+              echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          {
+            echo "skip=false"
+            echo "file_id=$file_id"; echo "asset=$asset"; echo "version=$version"; echo "name=$name"
+            echo "primary=$primary"; echo "desc=$desc"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fetch the zip and its notes
+        if: steps.pick.outputs.skip == 'false'
+        env:
+          NEXUS_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+        run: |
+          if [ -z "$NEXUS_KEY" ]; then
+            echo "::error::Add the NEXUSMODS_API_KEY repository secret (Settings > Secrets and variables > Actions), then run this workflow again for $TAG"
+            exit 1
+          fi
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "${{ steps.pick.outputs.asset }}"
+          {
+            echo "changelog<<VC_CHANGELOG_END"
+            gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body -q .body
+            echo "VC_CHANGELOG_END"
+          } >> "$GITHUB_OUTPUT"
+        id: fetch
+
+      - name: Upload to Nexus Mods
+        if: steps.pick.outputs.skip == 'false'
+        uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2  # v1.0.0-beta.11
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          file_id: ${{ steps.pick.outputs.file_id }}
+          filename: ${{ steps.pick.outputs.asset }}
+          version: ${{ steps.pick.outputs.version }}
+          display_name: ${{ steps.pick.outputs.name }}
+          description: ${{ steps.pick.outputs.desc }}
+          category: main
+          archive_existing_version: true
+          primary_mod_manager_download: ${{ steps.pick.outputs.primary }}
+          update_mod_version: ${{ steps.pick.outputs.primary }}
+          mod_id: ${{ env.MOD_ID }}
+          changelog: ${{ steps.fetch.outputs.changelog }}

@@ -5,6 +5,8 @@
 # Usage: .\build.ps1 [-Plugin] [-Scripts]   (no switches = both)
 #        .\build.ps1 -Package 0.0.1         (build both, then zip to Skyrim Mods\Dist)
 #        .\build.ps1 -PackageAddons         (zip each add-on at its VERSION, from native\build.ps1's DLLs)
+#        then commit, push and .\release.ps1: a GitHub release, which the nexus.yml workflow
+#        uploads to the Nexus Mods page
 param(
     [switch]$Plugin,
     [switch]$Scripts,
