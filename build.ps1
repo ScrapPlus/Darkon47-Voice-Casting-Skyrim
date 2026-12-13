@@ -96,6 +96,13 @@ function Write-Zip([string]$stage, [string]$zip, [string]$modName, [string]$vers
     Write-Host "Packaged $zip ($modName $version)"
 }
 
+# 0.18.1: CommonLibSSE NG's MIT notice, which its licence asks to go with the plugin, in every zip
+function Add-License($stage, $name, $version) {
+    $dir = "$stage\SKSE\Plugins\VoiceCasting\Licenses\$name"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Copy-Item "$root\third-party\THIRD-PARTY-NOTICES.txt" $dir
+}
+
 if ($Package) {
     $dist = Join-Path (Split-Path $root) "Dist"
     $stage = Join-Path ([IO.Path]::GetTempPath()) "vcast-stage"
@@ -134,6 +141,7 @@ if ($Package) {
     if (Test-Path "$root\Incantations") {
         Copy-Item -Recurse "$root\Incantations" "$stage\SKSE\Plugins\VoiceCasting"
     }
+    Add-License $stage "VoiceCasting" $Package
     Write-Zip $stage "$dist\VoiceCasting.zip" "VoiceCasting" $Package
 }
 
@@ -153,6 +161,7 @@ if ($PackageAddons) {
         New-Item -ItemType Directory -Force $stage | Out-Null
         Copy-Item -Recurse "$dir\SKSE" $stage
         Copy-Item $dll "$stage\SKSE\Plugins"
+        Add-License $stage $name $version
         Write-Zip $stage "$dist\VoiceCasting-$name.zip" "VoiceCasting-$name" $version
     }
 }

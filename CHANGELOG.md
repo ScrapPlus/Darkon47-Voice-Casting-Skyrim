@@ -1,4 +1,8 @@
-# Voice Casting changelog: 0.8.5 to 0.18.0
+# Voice Casting changelog: 0.8.5 to 0.18.1
+
+## 0.18.1
+- **Built on the MIT CommonLibSSE NG,** pinned at its last MIT release (later ones are GPL). Each
+  zip carries CommonLibSSE NG's MIT notice, in SKSE\Plugins\VoiceCasting\Licenses.
 
 ## 0.18.0
 - **When a broken word sets off a mishap** (Spell Runes page): two new choices.

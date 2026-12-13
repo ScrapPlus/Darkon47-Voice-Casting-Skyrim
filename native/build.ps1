@@ -1,6 +1,6 @@
 # Builds VoiceCasting.dll with CMake + vcpkg (VS 2022 Build Tools) and copies it to package\SKSE\Plugins.
 #
-#   CommonLibSSE-NG  <ClaudeCoding>\extern\CommonLibSSE-NG at 13.1.0 (commit 12d61f3c), with submodules
+#   CommonLibSSE-NG  <ClaudeCoding>\extern\CommonLibSSE-NG at commit 6d31e3244, its last MIT release (later ones are GPL), with submodules
 #   vcpkg            <ClaudeCoding>\vcpkg, full history (vcpkg.json pins a builtin-baseline commit)
 #   (<ClaudeCoding> is three folders up from this script, whichever drive it is on)
 #
