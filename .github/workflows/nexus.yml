@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 env:
-  MOD_ID: "198482"  # skyrimspecialedition/mods/198482
+  MOD_ID: "198482"  # skyrimspecialedition/mods/198482 (per-game IDs, as the website shows them)
 
 jobs:
   nexus:
@@ -65,12 +65,31 @@ jobs:
           } >> "$GITHUB_OUTPUT"
         id: fetch
 
+      - name: Find the file on Nexus
+        if: steps.pick.outputs.skip == 'false'
+        # the IDs on the website are per game; the upload API wants the global ones
+        id: nexus
+        env:
+          NEXUS_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+          GAME_FILE: ${{ steps.pick.outputs.file_id }}
+          GAME_MOD: ${{ env.MOD_ID }}
+        run: |
+          api=https://api.nexusmods.com/v3/games/skyrimspecialedition
+          file=$(curl -sSf -H "apikey: $NEXUS_KEY" "$api/mod-file-versions/$GAME_FILE" | jq -r '.data.file.id')
+          mod=$(curl -sSf -H "apikey: $NEXUS_KEY" "$api/mods/$GAME_MOD" | jq -r '.data.id // .id')
+          if [ -z "$file" ] || [ "$file" = null ] || [ -z "$mod" ] || [ "$mod" = null ]; then
+            echo "::error::Could not look up Nexus file $GAME_FILE / mod $GAME_MOD"; exit 1
+          fi
+          echo "Nexus file $GAME_FILE is $file; mod $GAME_MOD is $mod"
+          echo "file_id=$file" >> "$GITHUB_OUTPUT"
+          echo "mod_id=$mod" >> "$GITHUB_OUTPUT"
+
       - name: Upload to Nexus Mods
         if: steps.pick.outputs.skip == 'false'
         uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2  # v1.0.0-beta.11
         with:
           api_key: ${{ secrets.NEXUSMODS_API_KEY }}
-          file_id: ${{ steps.pick.outputs.file_id }}
+          file_id: ${{ steps.nexus.outputs.file_id }}
           filename: ${{ steps.pick.outputs.asset }}
           version: ${{ steps.pick.outputs.version }}
           display_name: ${{ steps.pick.outputs.name }}
@@ -79,5 +98,5 @@ jobs:
           archive_existing_version: true
           primary_mod_manager_download: ${{ steps.pick.outputs.primary }}
           update_mod_version: ${{ steps.pick.outputs.primary }}
-          mod_id: ${{ env.MOD_ID }}
+          mod_id: ${{ steps.nexus.outputs.mod_id }}
           changelog: ${{ steps.fetch.outputs.changelog }}
